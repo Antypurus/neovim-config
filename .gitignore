@@ -1,3 +1,4 @@
 /plugin
-lazy-lock.json
 .nvimlog
+# per-machine settings (offline mode etc.)
+/local.lua

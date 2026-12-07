@@ -1,0 +1,13 @@
+-- Copy to `local.lua` (gitignored) and adjust for this machine.
+return {
+	-- Work dev boxes (no network): load plugins from the vendor dir that
+	-- `nvim -l scripts/offline.lua install <dir>` fills.
+	offline = true,
+
+	-- Optional overrides:
+	-- pack_dir = vim.fn.stdpath("data") .. "/site/pack/vendor/opt",
+	-- auto_reload = true,   -- reload on every save of a config file
+	-- nerd_font = false,    -- terminal font has no Nerd Font glyphs
+	-- time_tracking = false,  -- WakaTime (default: on when online, off when offline)
+	-- codelldb = "/opt/codelldb/adapter/codelldb",  -- if not on PATH
+}
