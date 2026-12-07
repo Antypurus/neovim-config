@@ -4,7 +4,7 @@ Neovim ≥ 0.12 on Linux, macOS and Windows. Built for C++, Rust, Python and
 shell/PowerShell scripting. It runs on two kinds of machine: networked
 (home) and air-gapped (work dev boxes).
 
-## Plugins (16 repos + 15 themes)
+## Plugins (17 repos + 15 themes)
 
 | Plugin | Why |
 |---|---|
@@ -16,6 +16,7 @@ shell/PowerShell scripting. It runs on two kinds of machine: networked
 | rustaceanvim | rust-analyzer management, runnables, macro expansion, debuggables. |
 | blink.cmp (+ friendly-snippets) | Completion with a native Rust fuzzy matcher. Snippets via the built-in `vim.snippet`. |
 | conform.nvim | Formatting. |
+| render-markdown.nvim | Markdown rendered in the buffer (headings, tables, code blocks, checkboxes, callouts). Loaded when the first Markdown file opens; raw text in insert mode and on the cursor line. |
 | vim-wakatime | Time tracking. Loaded after startup, per machine: on when online, off when offline (`time_tracking` in `local.lua`). `:WakaTimeApiKey` once; today's total in the statusline, `<leader>tw`. |
 | overseer.nvim | Task runner: commands and builds as tracked tasks with live logs, status, notifications, quickfix errors, re-run. |
 | neogen | Doc comments from tree-sitter: Doxygen (C/C++), rustdoc, Google docstrings (Python), Google shell style, EmmyLua. |
@@ -193,6 +194,7 @@ OS notes:
 
 | Group | Keys |
 |---|---|
+| Markdown | Rendered automatically in normal mode; `<leader>tm` toggle for the buffer, `<leader>tM` side-by-side raw/rendered preview |
 | TODOs | `<leader>st` all TODO/FIXME/HACK/BUG/NOTE/PERF/WARN/XXX in the repo (type to filter), `<leader>sT` current file, `]t`/`[t` next/previous |
 | Search | `<C-f>` search in file, `<C-S-f>` search whole repo (visual: selection; inside it `<Tab>` swaps exact/regex ↔ fuzzy, `<A-r>` regex ↔ literal), `<C-o>` file picker (modal), `<leader><leader>` smart find, `sf` files, `sg` grep, `sw` word, `s/` lines, `sb` buffers, `s.` recent, `ss`/`sS` symbols, `sd`/`sD` diagnostics, `sk` keymaps, `sh` help, `su` undo, `sr` resume |
 | Files | `<C-n>` toggle file tree (right side, shows dotfiles and gitignored files), `<F1>` focus tree + reveal current file, `<leader>e` = `<C-n>` |
