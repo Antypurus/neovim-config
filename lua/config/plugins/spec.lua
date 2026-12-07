@@ -42,6 +42,10 @@ M.plugins = {
 	-- Tasks: run commands/builds as tracked tasks with logs, status and quickfix
 	{ src = gh("stevearc/overseer.nvim"), version = vim.version.range("2") },
 
+	-- Markdown rendered in the buffer (headings, tables, code blocks, checkboxes).
+	-- Loaded the first time a Markdown file opens (config/plugins/markdown.lua).
+	{ src = gh("MeanderingProgrammer/render-markdown.nvim"), data = { lazy = true } },
+
 	-- Time tracking. Loaded after startup, and only where enabled
 	-- (config/plugins/wakatime.lua). Off by default on offline machines.
 	{ src = gh("wakatime/vim-wakatime"), data = { lazy = true } },
