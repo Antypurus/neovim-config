@@ -1,5 +1,5 @@
 {
-  "nvim": "0.12.7",
+  "nvim": "0.12.7+v0.12.7",
   "blink": { "tag": "v1.10.2", "base": "https://github.com/saghen/blink.cmp/releases/download/v1.10.2/" },
   "plugins": [
     { "name": "snacks.nvim", "src": "https://github.com/folke/snacks.nvim", "rev": "882c996cf28183f4d63640de0b4c02ec886d01f2", "url": "https://github.com/folke/snacks.nvim/archive/882c996cf28183f4d63640de0b4c02ec886d01f2.tar.gz", "dir": "snacks.nvim-882c996cf28183f4d63640de0b4c02ec886d01f2" },

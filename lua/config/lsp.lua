@@ -115,41 +115,86 @@ for name, cfg in pairs(overrides) do
 	vim.lsp.config(name, cfg)
 end
 
+-- Picking servers is too slow for startup: loading ~20 lspconfig definitions
+-- plus one executable() per candidate cost ~136 ms on Windows, where every
+-- miss scans all of PATH x PATHEXT (~5 ms each). So it runs after startup in a
+-- coroutine that yields after each candidate: one check (a few ms) per
+-- event-loop turn, with input handled in between.
+-- Enabling later is fine: vim.lsp.enable re-runs FileType for open buffers, so
+-- a file opened at startup still gets its server. Everything is enabled in a
+-- single call at the end, so that re-run happens once.
 local function available(name)
-	if bins[name] then return vim.fn.executable(bins[name]) == 1 end
-	local ok, cfg = pcall(function() return vim.lsp.config[name] end)
-	local cmd = ok and cfg and cfg.cmd
-	if type(cmd) == "function" then return true end -- unknown binary: let it try (add it to `bins`)
-	return type(cmd) == "table" and vim.fn.executable(cmd[1]) == 1
+	local ok_
+	if bins[name] then
+		ok_ = vim.fn.executable(bins[name]) == 1
+	else
+		local ok, cfg = pcall(function() return vim.lsp.config[name] end)
+		local cmd = ok and cfg and cfg.cmd
+		-- A function cmd hides its binary: let it try (add it to `bins`).
+		ok_ = type(cmd) == "function" or (type(cmd) == "table" and vim.fn.executable(cmd[1]) == 1)
+	end
+	coroutine.yield()
+	return ok_
 end
 
 -- Returns the names to enable for one slot (nil = nothing available).
 local function pick(slot)
 	if type(slot) == "string" then return available(slot) and { slot } or nil end
 	for _, choice in ipairs(slot) do
-		local names = type(choice) == "table" and choice or { choice }
-		local found = vim.tbl_filter(available, names)
+		local found = {}
+		for _, name in ipairs(type(choice) == "table" and choice or { choice }) do
+			if available(name) then found[#found + 1] = name end
+		end
 		if #found > 0 then return found end
 	end
 end
 
-local enabled = {}
-for _, slot in ipairs(servers) do
-	for _, name in ipairs(pick(slot) or {}) do
-		enabled[name] = true
-	end
-end
--- Enable the chosen ones. Explicitly disable every other candidate, so a
--- :ConfigReload after installing/removing a server takes effect.
+local enabled, resolved = {}, false
 local function each_name(slot, fn)
 	if type(slot) == "string" then return fn(slot) end
 	for _, c in ipairs(slot) do
 		each_name(c, fn)
 	end
 end
-for _, slot in ipairs(servers) do
-	each_name(slot, function(name) vim.lsp.enable(name, enabled[name] == true) end)
+
+local function resolve()
+	for _, slot in ipairs(servers) do
+		for _, name in ipairs(pick(slot) or {}) do
+			enabled[name] = true
+		end
+	end
+	-- Enable the chosen ones. Explicitly disable every other candidate, so a
+	-- :ConfigReload after installing/removing a server takes effect.
+	local on, off = {}, {}
+	for _, s in ipairs(servers) do
+		each_name(s, function(name) table.insert(enabled[name] and on or off, name) end)
+	end
+	local function apply()
+		vim.lsp.enable(off, false)
+		vim.lsp.enable(on, true)
+		resolved = true
+	end
+	-- vim.lsp.enable only re-runs FileType for open buffers once startup is
+	-- over, so if we got here first, wait for it.
+	if vim.v.vim_did_enter == 1 then
+		apply()
+	else
+		vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = apply })
+	end
 end
+
+local co = coroutine.create(resolve)
+_G.__cfg_lsp_co = co -- a :ConfigReload mid-way abandons the old run
+local function step()
+	if _G.__cfg_lsp_co ~= co or coroutine.status(co) == "dead" then return end
+	local ok, err = coroutine.resume(co)
+	if not ok then
+		vim.notify("config.lsp: " .. tostring(err), vim.log.levels.ERROR)
+	elseif coroutine.status(co) ~= "dead" then
+		vim.defer_fn(step, 0)
+	end
+end
+vim.defer_fn(step, 0)
 
 ---------------------------------------------------------------------------
 -- Per-buffer setup on attach
@@ -203,7 +248,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
 -- `:LspInfo`-style overview of what was picked on this machine.
 vim.api.nvim_create_user_command("LspServers", function()
-	local lines = {}
+	local lines = resolved and {} or { "(still checking which servers are installed…)" }
 	for _, slot in ipairs(servers) do
 		each_name(slot, function(name) lines[#lines + 1] = ("%s %s"):format(enabled[name] and "✓" or "·", name) end)
 	end

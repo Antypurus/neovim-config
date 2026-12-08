@@ -62,6 +62,18 @@ vim.api.nvim_create_autocmd("TermOpen", {
 		vim.wo.number, vim.wo.relativenumber, vim.wo.signcolumn = false, false, "no"
 		vim.bo[ev.buf].scrollback = 50000
 		local o = { buffer = ev.buf }
-		vim.keymap.set("t", "<Esc><Esc>", [[<C-\><C-n>]], vim.tbl_extend("force", o, { desc = "Terminal: normal mode" }))
+		-- In a debugged program's output terminal whose program has finished there
+		-- is nothing left to type into: close the debug output, like the build panel.
+		-- Checked on keypress, since nvim-dap names the buffer after TermOpen.
+		vim.keymap.set("t", "<Esc><Esc>", function()
+			local ok, dbg = pcall(require, "config.plugins.debug")
+			local job = vim.b[ev.buf].terminal_job_id
+			if ok and type(dbg) == "table" and dbg.is_output_buf(ev.buf) and job and vim.fn.jobwait({ job }, 0)[1] ~= -1 then
+				vim.cmd.stopinsert()
+				vim.schedule(dbg.close_output)
+				return
+			end
+			vim.api.nvim_feedkeys(vim.keycode([[<C-\><C-n>]]), "n", false)
+		end, vim.tbl_extend("force", o, { desc = "Terminal: normal mode (finished debug output: close)" }))
 	end,
 })

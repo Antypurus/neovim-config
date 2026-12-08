@@ -49,6 +49,7 @@ lua/config/
   plugins/spec.lua            the plugin + tree-sitter parser list (plain data)
   plugins/*.lua               one file per plugin, skips itself if the plugin is missing
 scripts/offline.lua           CLI for the offline workflow (`nvim -l scripts/offline.lua`)
+scripts/codelldb.lua          install/update codelldb (`nvim -l scripts/codelldb.lua`, `--from x.vsix` offline)
 ```
 
 ## Reloading

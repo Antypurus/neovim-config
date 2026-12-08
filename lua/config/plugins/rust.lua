@@ -35,15 +35,20 @@ vim.g.rustaceanvim = {
 		-- rustaceanvim's default for lldb-dap ("integratedTerminal") makes lldb
 		-- attach to a separately started process, which times out with Xcode's
 		-- lldb-dap. Program output goes to the debug console (dap-view).
+		-- Exception: codelldb on Windows does not forward the program's stdout in
+		-- "internalConsole" mode (only its own messages arrive), so there it runs
+		-- in an integrated terminal: a Neovim terminal buffer that dap-view shows
+		-- and that keeps the output after the program exits.
 		configuration = function()
 			local native = require("config.debuggers").native()
 			if not native then return false end
+			local win_codelldb = native == "codelldb" and vim.fn.has("win32") == 1
 			return {
 				name = "Rust debug client",
 				type = native,
 				request = "launch",
 				stopOnEntry = false,
-				console = "internalConsole",
+				console = win_codelldb and "integratedTerminal" or "internalConsole",
 				sourceLanguages = native == "codelldb" and { "rust" } or nil,
 			}
 		end,

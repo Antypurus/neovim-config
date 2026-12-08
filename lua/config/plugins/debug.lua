@@ -6,13 +6,34 @@
 -- Rust: <F5> in a Rust file (no session running) opens rustaceanvim's
 -- debuggables: pick a binary/test/example, it runs the cargo build, then debugs.
 -- <leader>cD does the same. "Attach to process" is in the list as well.
+-- <Esc><Esc> closes the debug panel and the program's output, like the build
+-- panel (double-tap detected in config/keymaps.lua, M.close_output below).
 local pack = require("config.pack")
 if not pack.has("nvim-dap") then return end
 
+local M = {}
 local map = require("config.util").map
 local debuggers = require("config.debuggers")
 local exe = debuggers.exe
 local is_win = vim.fn.has("win32") == 1
+
+--- Is this buffer the terminal a debugged program runs in (runInTerminal)?
+function M.is_output_buf(buf)
+	return vim.bo[buf].buftype == "terminal"
+		and (vim.bo[buf].filetype == "dap-view-term" or vim.api.nvim_buf_get_name(buf):find("[dap-terminal]", 1, true) ~= nil)
+end
+
+--- <Esc><Esc>: close the dap-view panel and the program's output terminal.
+--- Only hides windows: a running program keeps running, and <leader>dv brings
+--- the view back. Never closes the last window of the tab.
+function M.close_output()
+	if package.loaded["dap-view"] then pcall(require("dap-view").close, true) end
+	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if M.is_output_buf(vim.api.nvim_win_get_buf(w)) and #vim.api.nvim_tabpage_list_wins(0) > 1 then
+			pcall(vim.api.nvim_win_close, w, false)
+		end
+	end
+end
 
 local ready = false -- module-local: re-run after :ConfigReload
 local function dap()
@@ -93,11 +114,74 @@ local function dap()
 	-- UI ---------------------------------------------------------------------
 	if pack.has("nvim-dap-view") then
 		local view = require("dap-view")
-		view.setup({ winbar = { controls = { enabled = true } } })
+		local panel_size = is_win and 0.35 or 0.25
+		view.setup({
+			winbar = { controls = { enabled = true } },
+			windows = {
+				-- The program's terminal goes above the panel instead of beside it, so
+				-- it gets the full width: text a terminal has printed never reflows,
+				-- so output written at half width stays wrapped there. The two now
+				-- share the height, so give the bottom area more of it on Windows,
+				-- where Rust programs always run in a terminal (see rust.lua).
+				size = panel_size,
+				terminal = { position = "above", size = 0.5 },
+			},
+		})
 		d.listeners.before.attach["config.dap-view"] = view.open
 		d.listeners.before.launch["config.dap-view"] = view.open
-		d.listeners.before.event_terminated["config.dap-view"] = view.close
-		d.listeners.before.event_exited["config.dap-view"] = view.close
+		-- Wrapped: dap passes the session as the first argument, which close()
+		-- would take as `hide_terminal` and hide the program's terminal too.
+		-- Close only the panel, so the program's output stays readable.
+		--
+		-- Wait for the program's terminal (runInTerminal) to finish first: on
+		-- Windows, closing dap-view's windows while that terminal's process is
+		-- still being torn down (e.g. after <leader>dt on a running program)
+		-- crashes Neovim (0xC0000005). Only dap's own terminals count, so an open
+		-- :terminal shell never blocks this. If the program's terminal is still
+		-- running after 5s, leave the panel open instead of risking the crash.
+		local function dap_terminal_running()
+			for _, b in ipairs(vim.api.nvim_list_bufs()) do
+				if vim.bo[b].buftype == "terminal" and vim.api.nvim_buf_get_name(b):find("[dap-terminal]", 1, true) then
+					local job = vim.b[b].terminal_job_id
+					if job and vim.fn.jobwait({ job }, 0)[1] == -1 then return true end
+				end
+			end
+			return false
+		end
+		local close_panel = function()
+			local deadline = vim.uv.now() + 5000
+			local function try()
+				if dap_terminal_running() then
+					if vim.uv.now() < deadline then vim.defer_fn(try, 50) end
+					return
+				end
+				vim.schedule(function()
+					view.close()
+					-- The terminal shared the bottom area with the panel: let it take the
+					-- whole area now, so the output stays readable.
+					for _, w in ipairs(vim.api.nvim_list_wins()) do
+						if vim.bo[vim.api.nvim_win_get_buf(w)].filetype == "dap-view-term" then
+							pcall(vim.api.nvim_win_set_height, w, math.floor(vim.o.lines * panel_size))
+						end
+					end
+				end)
+			end
+			try()
+		end
+		d.listeners.before.event_terminated["config.dap-view"] = close_panel
+		d.listeners.before.event_exited["config.dap-view"] = close_panel
+
+		-- A program that exits at once (no breakpoint hit) can make the adapter
+		-- send `terminated` before its configurationDone response. nvim-dap then
+		-- ends the session first, and dap-view's configurationDone listener asserts
+		-- "has active session". Skip it when there is no session left.
+		local cfg_done = d.listeners.after.configurationDone
+		local orig = cfg_done["dap-view"]
+		if orig then
+			cfg_done["dap-view"] = function(...)
+				if d.session() then return orig(...) end
+			end
+		end
 	end
 
 	vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DiagnosticError" })
@@ -141,3 +225,5 @@ map("n", "<leader>dv", function()
 	dap()
 	if pack.has("nvim-dap-view") then require("dap-view").toggle() end
 end, "Toggle debug view")
+
+return M
