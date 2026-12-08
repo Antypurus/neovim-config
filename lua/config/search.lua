@@ -9,6 +9,7 @@
 -- ripgrep does the scanning in both modes, so it stays fast on large repos.
 -- Fuzzy mode waits for 3+ characters, and the search runs in rg either way.
 -- Extra rg flags still work after " -- ", e.g. `alloc -- -g=*.cpp`.
+-- <A-e> filters by file type (config/extfilter.lua).
 local M = {}
 
 local MIN_FUZZY = 3
@@ -66,7 +67,7 @@ end
 
 ---@param opts? table extra snacks picker options (cwd, hidden, exclude, ...)
 function M.grep(opts)
-	return Snacks.picker.grep(vim.tbl_deep_extend("force", {
+	return Snacks.picker.grep(require("config.extfilter").with(vim.tbl_deep_extend("force", {
 		title = "Search repo",
 		finder = finder,
 		fuzzy = false,
@@ -77,7 +78,7 @@ function M.grep(opts)
 			input = { keys = { ["<Tab>"] = { "swap_mode", mode = { "i", "n" } } } },
 			list = { keys = { ["<Tab>"] = { "swap_mode", mode = { "n", "x" } } } },
 		},
-	}, opts or {}))
+	}, opts or {})))
 end
 
 return M

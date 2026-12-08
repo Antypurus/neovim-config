@@ -43,6 +43,7 @@ lua/config/
   search.lua                  repo search with exact/regex ↔ fuzzy mode swap
   fold.lua                    on-demand function folding (<A-->/<A-+>)
   todo.lua                    TODO keywords: highlighting + search + ]t/[t
+  extfilter.lua               <A-e> file-type filter for pickers
   terminal.lua                toggleable terminals (snacks.terminal)
   offline.lua                 manifest / fetch / install / status logic (cross-platform)
   plugins/spec.lua            the plugin + tree-sitter parser list (plain data)
@@ -196,6 +197,7 @@ OS notes:
 |---|---|
 | Markdown | Rendered automatically in normal mode; `<leader>tm` toggle for the buffer, `<leader>tM` side-by-side raw/rendered preview |
 | TODOs | `<leader>st` all TODO/FIXME/HACK/BUG/NOTE/PERF/WARN/XXX in the repo (type to filter), `<leader>sT` current file, `]t`/`[t` next/previous |
+| Filter by file type | `<A-e>` inside the file, grep, repo-search and TODO pickers: presets (C/C++, Rust, Python, Go, TS/JS, …), this file's type, or custom (`cpp h *.inl !*_test.go`). The filter shows in the title and survives `<Tab>` mode swaps |
 | Search | `<C-f>` search in file, `<C-S-f>` search whole repo (visual: selection; inside it `<Tab>` swaps exact/regex ↔ fuzzy, `<A-r>` regex ↔ literal), `<C-o>` file picker (modal), `<leader><leader>` smart find, `sf` files, `sg` grep, `sw` word, `s/` lines, `sb` buffers, `s.` recent, `ss`/`sS` symbols, `sd`/`sD` diagnostics, `sk` keymaps, `sh` help, `su` undo, `sr` resume |
 | Files | `<C-n>` toggle file tree (right side, shows dotfiles and gitignored files), `<F1>` focus tree + reveal current file, `<leader>e` = `<C-n>` |
 | Marks (harpoon-style) | `<leader>a` mark/unmark file, `<C-e>` menu (edit list: `dd` remove, move lines to reorder, `<CR>` open), `<leader>1`…`9` jump, `]m`/`[m` cycle. Per git repo, stored in `stdpath("data")/marks/` |
