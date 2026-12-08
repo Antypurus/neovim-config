@@ -39,8 +39,11 @@ vim.api.nvim_create_autocmd("LspProgress", {
 ---------------------------------------------------------------------------
 local exclude = { "build", "ThirdParty", ".cache", "target", "__pycache__", ".venv", "node_modules" }
 
+-- <A-e> inside these pickers filters by file type (config/extfilter.lua).
+local extfilter = require("config.extfilter")
+local filterable = { files = true, grep = true, grep_word = true }
 local function P(source, opts)
-	return function() Snacks.picker[source](opts) end
+	return function() Snacks.picker[source](filterable[source] and extfilter.with(opts) or opts) end
 end
 
 local files = { hidden = true, exclude = exclude }
@@ -62,7 +65,7 @@ local function repo_root() return Snacks.git.get_root() or vim.fn.getcwd() end
 map("n", "<C-f>", P("lines"), "Search in file")
 -- Repo search: <Tab> inside the picker swaps exact/regex <-> fuzzy (config/search.lua).
 map("n", "<C-S-f>", function() require("config.search").grep(vim.tbl_extend("force", grep, { cwd = repo_root() })) end, "Search in repo")
-map("x", "<C-S-f>", function() Snacks.picker.grep_word(vim.tbl_extend("force", grep, { cwd = repo_root() })) end, "Search selection in repo")
+map("x", "<C-S-f>", function() Snacks.picker.grep_word(extfilter.with(vim.tbl_extend("force", grep, { cwd = repo_root() }))) end, "Search selection in repo")
 map({ "n", "x" }, "<leader>sw", P("grep_word", grep), "Grep word/selection")
 map("n", "<leader>s/", P("lines"), "Lines in buffer")
 map("n", "<leader>sb", P("buffers"), "Buffers")

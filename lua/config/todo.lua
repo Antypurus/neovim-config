@@ -56,7 +56,7 @@ function M.pick(scope)
 	else
 		opts.cwd = Snacks.git.get_root() or vim.fn.getcwd()
 	end
-	Snacks.picker.grep(opts)
+	Snacks.picker.grep(scope == "file" and opts or require("config.extfilter").with(opts))
 end
 
 function M.jump(forward)
