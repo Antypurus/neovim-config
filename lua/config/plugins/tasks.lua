@@ -2,7 +2,8 @@
 --   * Live log opens in a bottom panel next to the task list (focus stays put).
 --   * A notification on finish, with status and duration.
 --   * Errors (gcc/clang/go/rust-style "file:line:col") go to the quickfix list.
---     On failure it opens automatically if there is anything to jump to.
+--     On failure it opens to the right of the build output (not on top).
+--   * <Esc><Esc> in the panel (list, output or errors) closes it.
 --   * Finished tasks stay in the list for 30 min (failures until viewed), so
 --     earlier logs remain one keypress away. <leader>ol re-runs the last one.
 --
@@ -18,6 +19,7 @@ local pack = require("config.pack")
 if not pack.has("overseer.nvim") then return end
 
 local overseer = require("overseer")
+require("config.build_panel") -- <Esc><Esc> to close, errors beside the output
 local map = require("config.util").map
 
 overseer.setup({
@@ -32,7 +34,10 @@ overseer.setup({
 			"on_exit_set_status",
 			"on_complete_notify",
 			{ "open_output", on_start = "always", direction = "dock", focus = false },
-			{ "on_output_quickfix", items_only = true, open_on_exit = "failure", close = true, tail = false },
+			-- Fill the quickfix with parsed errors, but let config.qf_beside decide
+			-- where to show it: to the right of the build output (config/build_panel.lua).
+			{ "on_output_quickfix", items_only = true, open_on_exit = "never", tail = false },
+			"config.qf_beside",
 			{ "on_complete_dispose", timeout = 1800, require_view = { "FAILURE" } },
 		},
 	},

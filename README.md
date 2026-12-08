@@ -147,7 +147,7 @@ Each server is enabled only if found on `$PATH`. Where a language lists two,
 the first one found wins. `:LspServers` shows what this machine picked.
 
 | Language | LSP | Format (`<leader>ff`) | Terminal | `<C-/>` (or `<leader>tt`) toggle bottom terminal, works from inside it; `<leader>t1`-`t3` separate terminals; `<leader>tF` floating; `<Esc><Esc>` to scroll/search/copy output |
-| Tasks / logs | `<leader>oc` run a shell command, `<leader>or` run a template (cargo, make, npm, just, VS Code tasks.json, CMake configure/build/ctest, go build/test/vet/run, pytest, current script), `<leader>ot` task list with status + logs, `<leader>oo` last log (float), `<leader>ol` re-run last, `<leader>oq` errors to quickfix, `<leader>oa` task actions. Live log docks at the bottom; failures open the quickfix with parsed errors |
+| Tasks / logs | `<leader>oc` run a shell command, `<leader>or` run a template (cargo, make, npm, just, VS Code tasks.json, CMake configure/build/ctest, go build/test/vet/run, pytest, current script), `<leader>ot` task list with status + logs, `<leader>oo` last log (float), `<leader>ol` re-run last, `<leader>oq` errors to quickfix, `<leader>oa` task actions. Live log docks at the bottom; on failure the parsed errors open to the right of the log in the same panel (focus stays in your editor); `<Esc><Esc>` in the panel closes it |
 | Debug |
 |---|---|---|---|
 | C/C++ | `clangd` (needs `compile_commands.json`) | `clang-format` (manual: `<leader>ff`) | `codelldb` or `lldb-dap` |
@@ -207,5 +207,6 @@ OS notes:
 | Folding | `<A-->` collapse enclosing function (repeat: next enclosing function), `<A-+>` / `<A-=>` expand. Built-ins `zo`/`zc`/`zR` still work on these folds |
 | Textobjects | `aF`/`iF` function, `ac`/`ic` class, `ao`/`io` conditional/loop, `ih` hunk, plus mini.ai builtins (`a(`, `aq`, `aa`, …) |
 | Git | `<leader>gg` lazygit (commit, stage, branches, rebase, conflicts, push), `<leader>gf` file history, `<leader>gL` repo log, `<leader>go` open on remote, `<leader>gs` stage, `gr` reset, `gp` preview, `gb`/`gB` blame, `gd` diff, `gS` status, `gl` file log |
-| Debug | `<F5>` continue, `<F9>` breakpoint, `<F10>`/`<F11>`/`<S-F11>` step, `<leader>d…` (`b` `B` `C` `e` `l` `r` `t` `v`) |
+| Debug | `<F5>` continue/start (in Rust: pick binary/test, cargo builds it, then debugs), `<F9>` breakpoint, `<F10>`/`<F11>`/`<S-F11>` step, `<leader>d…` (`b` `B` `C` `e` `l` `r` `t` `v`) |
+| Quickfix | `<leader>qf` toggle the quickfix list (beside the build output when the build panel is open), `]q`/`[q` next/previous entry, `<leader>sq` entries in a picker, `<leader>ql` diagnostics to the location list |
 | Other | `<C-s>` save, `<A-Up>`/`<A-Down>` move lines, `<leader>vs`/`hs` split, `<leader>tc` theme picker, `<leader>n` notification history, `<leader>rr`/`rR` reload/restart |

@@ -26,6 +26,28 @@ local function rust_analyzer_ok()
 end
 
 vim.g.rustaceanvim = {
+	-- Same debugger discovery as C/C++ (config/debuggers.lua). rustaceanvim
+	-- alone only checks PATH/mason, so it misses Xcode's lldb-dap on macOS.
+	-- Evaluated lazily, only when a debug session is set up.
+	dap = {
+		adapter = function() return require("config.debuggers").rust_adapter() end,
+		-- Launch the program directly under the debugger, as for C/C++.
+		-- rustaceanvim's default for lldb-dap ("integratedTerminal") makes lldb
+		-- attach to a separately started process, which times out with Xcode's
+		-- lldb-dap. Program output goes to the debug console (dap-view).
+		configuration = function()
+			local native = require("config.debuggers").native()
+			if not native then return false end
+			return {
+				name = "Rust debug client",
+				type = native,
+				request = "launch",
+				stopOnEntry = false,
+				console = "internalConsole",
+				sourceLanguages = native == "codelldb" and { "rust" } or nil,
+			}
+		end,
+	},
 	server = {
 		auto_attach = function(buf)
 			if vim.bo[buf].buftype ~= "" or vim.api.nvim_buf_get_name(buf) == "" then return false end

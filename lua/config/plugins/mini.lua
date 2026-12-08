@@ -63,6 +63,7 @@ clue.setup({
 	clues = {
 		{ mode = "n", keys = "<Leader>s", desc = "+Search" },
 		{ mode = "n", keys = "<Leader>c", desc = "+Code" },
+		{ mode = "n", keys = "<Leader>q", desc = "+Quickfix/lists" },
 		{ mode = "n", keys = "<Leader>d", desc = "+Debug" },
 		{ mode = "n", keys = "<Leader>g", desc = "+Git" },
 		{ mode = "n", keys = "<Leader>r", desc = "+Reload" },

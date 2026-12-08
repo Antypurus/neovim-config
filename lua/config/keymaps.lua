@@ -2,10 +2,27 @@
 -- next to their config (config/plugins/*.lua, config/lsp.lua).
 local map = require("config.util").map
 
-map("n", "<Esc>", "<cmd>nohlsearch<CR>")
+-- <Esc>: clear search highlight, instantly. A second <Esc> within 400 ms
+-- (a double-tap) also closes the build panel, from any window
+-- (config/build_panel.lua). This is a timer, not an <Esc><Esc> mapping, so a
+-- single <Esc> never waits for 'timeoutlen'.
+local last_esc = 0
+map("n", "<Esc>", function()
+	vim.cmd("nohlsearch")
+	local now = vim.uv.now()
+	if now - last_esc < 400 then
+		last_esc = 0
+		local ok, panel = pcall(require, "config.build_panel")
+		if ok then panel.close() end
+	else
+		last_esc = now
+	end
+end, "Clear highlight (double-tap: close build panel)")
 map({ "n", "i" }, "<C-s>", "<cmd>write<CR>", "Write buffer")
 map({ "n", "i", "v" }, "<Insert>", "<Nop>") -- Insert = Discord push-to-talk
-map("n", "<leader>qf", vim.diagnostic.setloclist, "Diagnostics to loclist")
+map("n", "<leader>ql", vim.diagnostic.setloclist, "Diagnostics to loclist")
+-- Quickfix toggle: beside the build output when the build panel is open.
+map("n", "<leader>qf", function() require("config.build_panel").toggle_qf() end, "Toggle quickfix list")
 
 -- With wrapping on, j/k move by screen line. With a count (5j) they still
 -- move by real line, so relative jumps keep working.

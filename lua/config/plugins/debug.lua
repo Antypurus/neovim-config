@@ -3,28 +3,16 @@
 --   Python:     debugpy (`pip install debugpy` in the env you debug with).
 --   Go:         delve (`go install github.com/go-delve/delve/cmd/dlv@latest`).
 -- Project .vscode/launch.json files are picked up automatically by nvim-dap.
--- Rust binaries/tests: <leader>cD (rustaceanvim debuggables) sets up the
--- cargo build for you.
+-- Rust: <F5> in a Rust file (no session running) opens rustaceanvim's
+-- debuggables: pick a binary/test/example, it runs the cargo build, then debugs.
+-- <leader>cD does the same. "Attach to process" is in the list as well.
 local pack = require("config.pack")
 if not pack.has("nvim-dap") then return end
 
-local machine = require("config.machine")
 local map = require("config.util").map
+local debuggers = require("config.debuggers")
+local exe = debuggers.exe
 local is_win = vim.fn.has("win32") == 1
-
-local function exe(name)
-	local p = vim.fn.exepath(name)
-	return p ~= "" and p or nil
-end
-
-local function lldb_dap()
-	local p = exe("lldb-dap") or exe("lldb-vscode")
-	if not p and vim.fn.has("mac") == 1 then
-		local r = vim.system({ "xcrun", "-f", "lldb-dap" }, { text = true }):wait()
-		if r.code == 0 then p = vim.trim(r.stdout) end
-	end
-	return p
-end
 
 local ready = false -- module-local: re-run after :ConfigReload
 local function dap()
@@ -33,16 +21,9 @@ local function dap()
 	ready = true
 
 	-- Adapters ---------------------------------------------------------------
-	local codelldb = machine.codelldb or exe("codelldb")
-	if codelldb then
-		d.adapters.codelldb = {
-			type = "server",
-			port = "${port}",
-			executable = { command = codelldb, args = { "--port", "${port}" }, detached = not is_win },
-		}
+	for name, adapter in pairs(debuggers.adapters()) do
+		d.adapters[name] = adapter
 	end
-	local lldb = lldb_dap()
-	if lldb then d.adapters.lldb = { type = "executable", command = lldb, name = "lldb" } end
 
 	local python = exe("python3") or exe("python") or "python"
 	d.adapters.debugpy = { type = "executable", command = python, args = { "-m", "debugpy.adapter" } }
@@ -57,7 +38,7 @@ local function dap()
 	end
 
 	-- Configurations ---------------------------------------------------------
-	local native = codelldb and "codelldb" or (lldb and "lldb") or nil
+	local native = debuggers.native()
 	if native then
 		local program = function()
 			return vim.fn.input({ prompt = "Executable: ", default = vim.fn.getcwd() .. "/", completion = "file" })
@@ -71,6 +52,19 @@ local function dap()
 			{ name = "Attach to process", type = native, request = "attach", pid = function() return require("dap.utils").pick_process() end },
 		}
 		d.configurations.c, d.configurations.cpp = cfgs, cfgs
+
+		-- Rust: rustaceanvim appends the crate's binaries/tests to this list when
+		-- rust-analyzer attaches. Add attach once, without dropping its entries.
+		d.configurations.rust = d.configurations.rust or {}
+		local has_attach = vim.iter(d.configurations.rust):any(function(c) return c.request == "attach" end)
+		if not has_attach then
+			table.insert(d.configurations.rust, {
+				name = "Attach to process",
+				type = native,
+				request = "attach",
+				pid = function() return require("dap.utils").pick_process() end,
+			})
+		end
 	end
 
 	if dlv then
@@ -117,12 +111,22 @@ local D = function(fn, ...)
 	return function() dap()[fn](unpack(args)) end
 end
 
-map("n", "<F5>", D("continue"), "Debug: continue/start")
+-- <F5>: continue a running session, otherwise start one. In Rust buffers,
+-- starting goes through rustaceanvim's debuggables (cargo build, then debug).
+local function f5()
+	local d = dap()
+	if not d.session() and vim.bo.filetype == "rust" and vim.fn.exists(":RustLsp") == 2 then
+		vim.cmd.RustLsp("debuggables")
+		return
+	end
+	d.continue()
+end
+map("n", "<F5>", f5, "Debug: continue/start")
 map("n", "<F9>", D("toggle_breakpoint"), "Debug: toggle breakpoint")
 map("n", "<F10>", D("step_over"), "Debug: step over")
 map("n", "<F11>", D("step_into"), "Debug: step into")
 map("n", "<S-F11>", D("step_out"), "Debug: step out")
-map("n", "<leader>dc", D("continue"), "Continue/start")
+map("n", "<leader>dc", f5, "Continue/start")
 map("n", "<leader>db", D("toggle_breakpoint"), "Toggle breakpoint")
 map("n", "<leader>dB", function() dap().set_breakpoint(vim.fn.input("Condition: ")) end, "Conditional breakpoint")
 map("n", "<leader>dl", D("run_last"), "Run last")
