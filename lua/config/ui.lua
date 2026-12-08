@@ -44,7 +44,54 @@ local function plugin_of(file)
 	end
 end
 
+--- Previewer: apply the hovered theme live (restored on cancel, as in snacks'
+--- own colorscheme previewer), but show YOUR buffer, at your cursor, instead
+--- of the theme's source file. Falls back to that file when you weren't in a
+--- normal file buffer (empty buffer, terminal, ...).
+local function preview_in(origin)
+	return function(ctx)
+		local state = ctx.preview.state
+		if not state.colorscheme then
+			state.colorscheme = vim.g.colors_name or "default"
+			state.background = vim.o.background
+			ctx.preview.win:on("WinClosed", function()
+				vim.schedule(function()
+					if not state.colorscheme then return end -- confirmed: keep the new one
+					vim.cmd.colorscheme(state.colorscheme)
+					vim.o.background = state.background
+				end)
+			end, { win = true })
+		end
+		vim.schedule(function() pcall(vim.cmd.colorscheme, ctx.item.text) end)
+
+		if not (origin and vim.api.nvim_buf_is_valid(origin.buf)) then return Snacks.picker.preview.file(ctx) end
+		if ctx.preview.state.shown_origin ~= origin.buf then
+			ctx.preview.state.shown_origin = origin.buf
+			ctx.preview:set_buf(origin.buf)
+			local win = ctx.preview.win.win
+			if win and vim.api.nvim_win_is_valid(win) then
+				pcall(vim.api.nvim_win_set_cursor, win, origin.cursor)
+				vim.api.nvim_win_call(win, function() vim.cmd("normal! zz") end)
+			end
+		end
+		ctx.preview:set_title(("%s — %s"):format(ctx.item.text, origin.name))
+	end
+end
+
 function M.pick()
+	-- The buffer to preview themes on: the one you're in, if it's a normal file.
+	local buf = vim.api.nvim_get_current_buf()
+	local empty = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+	local origin = nil
+	if vim.bo[buf].buftype == "" and not empty then
+		local name = vim.api.nvim_buf_get_name(buf)
+		origin = {
+			buf = buf,
+			cursor = vim.api.nvim_win_get_cursor(0),
+			name = name ~= "" and vim.fn.fnamemodify(name, ":t") or "[No Name]",
+		}
+	end
+
 	-- Put every installed theme on 'rtp' (colors/ only, no plugin code runs),
 	-- so the picker can list and preview them.
 	for name in pairs(pack.themes()) do
@@ -52,8 +99,7 @@ function M.pick()
 	end
 	Snacks.picker.colorschemes({
 		title = "Themes",
-		-- Keep snacks' default layout for this picker: live preview needs the
-		-- preview pane, and it also shows sample code in the new colors.
+		preview = preview_in(origin),
 		-- Only themes from the theme list, not Neovim's built-in ones.
 		transform = function(item) return plugin_of(item.file) ~= nil end,
 		confirm = function(picker, item)
