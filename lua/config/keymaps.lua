@@ -3,10 +3,10 @@
 local map = require("config.util").map
 
 -- <Esc>: clear search highlight, instantly. A second <Esc> within 400 ms
--- (a double-tap) also closes the build panel and the debug panel/output, from
--- any window (config/build_panel.lua, config/plugins/debug.lua). This is a
--- timer, not an <Esc><Esc> mapping, so a single <Esc> never waits for
--- 'timeoutlen'.
+-- (a double-tap) also closes the build panel, the debug panel/output and
+-- lazygit, from any window (config/build_panel.lua, config/plugins/debug.lua,
+-- config/terminal.lua). This is a timer, not an <Esc><Esc> mapping, so a
+-- single <Esc> never waits for 'timeoutlen'.
 local last_esc = 0
 map("n", "<Esc>", function()
 	vim.cmd("nohlsearch")
@@ -17,10 +17,11 @@ map("n", "<Esc>", function()
 		if ok then panel.close() end
 		local ok_dbg, dbg = pcall(require, "config.plugins.debug")
 		if ok_dbg and type(dbg) == "table" then dbg.close_output() end
+		if _G.__cfg_close_lazygit then _G.__cfg_close_lazygit() end
 	else
 		last_esc = now
 	end
-end, "Clear highlight (double-tap: close build/debug panels)")
+end, "Clear highlight (double-tap: close build/debug panels, lazygit)")
 map({ "n", "i" }, "<C-s>", "<cmd>write<CR>", "Write buffer")
 map({ "n", "i", "v" }, "<Insert>", "<Nop>") -- Insert = Discord push-to-talk
 map("n", "<leader>ql", vim.diagnostic.setloclist, "Diagnostics to loclist")

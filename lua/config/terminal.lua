@@ -54,7 +54,31 @@ vim.api.nvim_create_autocmd("QuitPre", {
 	end,
 })
 
--- Terminal buffers: clean gutter, long scrollback, double-Esc to normal mode.
+--- Is this buffer a snacks terminal running lazygit?
+local function is_lazygit(buf)
+	local t = vim.b[buf].snacks_terminal
+	if not t then return false end
+	local cmd = type(t.cmd) == "table" and table.concat(t.cmd, " ") or tostring(t.cmd or "")
+	return cmd:find("lazygit", 1, true) ~= nil
+end
+
+--- Close lazygit (window + process), if it's open. Returns true if it was.
+function _G.__cfg_close_lazygit()
+	local closed = false
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_valid(buf) and is_lazygit(buf) then
+			pcall(vim.api.nvim_buf_delete, buf, { force = true })
+			closed = true
+		end
+	end
+	return closed
+end
+
+-- Terminal buffers: clean gutter, long scrollback, double-Esc behaviour:
+--   lazygit           <Esc> goes to lazygit instantly. A double-tap closes lazygit.
+--   snacks terminals  snacks' own instant double-<Esc> -> normal mode (kept)
+--   other terminals   (:terminal, task/debug output) <Esc><Esc> -> normal mode,
+--                     or close a debugged program's output once it has finished
 -- (<C-w> is left alone so the shell's delete-word still works.)
 vim.api.nvim_create_autocmd("TermOpen", {
 	group = vim.api.nvim_create_augroup("config.terminal", { clear = true }),
@@ -62,18 +86,32 @@ vim.api.nvim_create_autocmd("TermOpen", {
 		vim.wo.number, vim.wo.relativenumber, vim.wo.signcolumn = false, false, "no"
 		vim.bo[ev.buf].scrollback = 50000
 		local o = { buffer = ev.buf }
-		-- In a debugged program's output terminal whose program has finished there
-		-- is nothing left to type into: close the debug output, like the build panel.
-		-- Checked on keypress, since nvim-dap names the buffer after TermOpen.
-		vim.keymap.set("t", "<Esc><Esc>", function()
-			local ok, dbg = pcall(require, "config.plugins.debug")
-			local job = vim.b[ev.buf].terminal_job_id
-			if ok and type(dbg) == "table" and dbg.is_output_buf(ev.buf) and job and vim.fn.jobwait({ job }, 0)[1] ~= -1 then
-				vim.cmd.stopinsert()
-				vim.schedule(dbg.close_output)
-				return
-			end
-			vim.api.nvim_feedkeys(vim.keycode([[<C-\><C-n>]]), "n", false)
-		end, vim.tbl_extend("force", o, { desc = "Terminal: normal mode (finished debug output: close)" }))
+		if is_lazygit(ev.buf) then
+			local last = 0
+			vim.keymap.set("t", "<Esc>", function()
+				local now = vim.uv.now()
+				if now - last < 400 then
+					last = 0
+					vim.schedule(_G.__cfg_close_lazygit)
+					return ""
+				end
+				last = now
+				return "<Esc>"
+			end, vim.tbl_extend("force", o, { expr = true, desc = "lazygit: Esc (double-tap closes)" }))
+		elseif not vim.b[ev.buf].snacks_terminal then
+			-- In a debugged program's output terminal whose program has finished there
+			-- is nothing left to type into: close the debug output, like the build panel.
+			-- Checked on keypress, since nvim-dap names the buffer after TermOpen.
+			vim.keymap.set("t", "<Esc><Esc>", function()
+				local ok, dbg = pcall(require, "config.plugins.debug")
+				local job = vim.b[ev.buf].terminal_job_id
+				if ok and type(dbg) == "table" and dbg.is_output_buf(ev.buf) and job and vim.fn.jobwait({ job }, 0)[1] ~= -1 then
+					vim.cmd.stopinsert()
+					vim.schedule(dbg.close_output)
+					return
+				end
+				vim.api.nvim_feedkeys(vim.keycode([[<C-\><C-n>]]), "n", false)
+			end, vim.tbl_extend("force", o, { desc = "Terminal: normal mode (finished debug output: close)" }))
+		end
 	end,
 })
