@@ -148,7 +148,26 @@ local function dap()
 			end
 			return false
 		end
-		local close_panel = function()
+		-- Where did the program's output go? "internalConsole" (the default; Rust
+		-- and C/C++ with lldb-dap, codelldb outside Windows): into the panel's REPL.
+		-- Closing the panel on exit would take the output with it, so keep the
+		-- panel open and bring the REPL to the front instead. <Esc><Esc> or
+		-- <leader>dv close it when you're done.
+		-- "integratedTerminal" (Windows codelldb, Python): the output is in its own
+		-- terminal that stays open, so the panel can go (below).
+		local function show_output_in_panel()
+			vim.schedule(function()
+				local ok, st = pcall(require, "dap-view.state")
+				if ok and st.current_section ~= "repl" then pcall(view.show_view, "repl") end
+			end)
+		end
+
+		local close_panel = function(session)
+			local console = session and session.config and session.config.console
+			if console ~= "integratedTerminal" and console ~= "externalTerminal" then
+				show_output_in_panel()
+				return
+			end
 			local deadline = vim.uv.now() + 5000
 			local function try()
 				if dap_terminal_running() then
