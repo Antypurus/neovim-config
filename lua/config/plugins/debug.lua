@@ -3,7 +3,7 @@
 --   Python:     debugpy (`pip install debugpy` in the env you debug with).
 --   Go:         delve (`go install github.com/go-delve/delve/cmd/dlv@latest`).
 -- Project .vscode/launch.json files are picked up automatically by nvim-dap.
--- Rust: <F5> in a Rust file (no session running) opens rustaceanvim's
+-- Rust: <S-F5> in a Rust file (no session running) opens rustaceanvim's
 -- debuggables: pick a binary/test/example, it runs the cargo build, then debugs.
 -- <leader>cD does the same. "Attach to process" is in the list as well.
 -- <Esc><Esc> closes the debug panel and the program's output, like the build
@@ -17,10 +17,103 @@ local debuggers = require("config.debuggers")
 local exe = debuggers.exe
 local is_win = vim.fn.has("win32") == 1
 
---- Is this buffer the terminal a debugged program runs in (runInTerminal)?
+--- Is this buffer where a debugged program's output is shown? Either its
+--- terminal (runInTerminal) or the [dap-output] buffer (internalConsole).
 function M.is_output_buf(buf)
+	if vim.bo[buf].filetype == "dap-output" then return true end
 	return vim.bo[buf].buftype == "terminal"
 		and (vim.bo[buf].filetype == "dap-view-term" or vim.api.nvim_buf_get_name(buf):find("[dap-terminal]", 1, true) ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- Program output window (internalConsole sessions).
+-- The adapter reports the program's stdout/stderr and its own messages
+-- ("Running initCommands", source maps, ...) as output events of different
+-- categories. Program output goes to [dap-output], full width above the debug
+-- panel, the same place the Windows terminal sits. Debugger messages stay in
+-- the panel's REPL. A new session starts with a clean buffer.
+---------------------------------------------------------------------------
+local output = { buf = nil, pending = "" }
+
+local function output_buf()
+	if not (output.buf and vim.api.nvim_buf_is_valid(output.buf)) then
+		output.buf = vim.api.nvim_create_buf(false, true)
+		pcall(vim.api.nvim_buf_set_name, output.buf, "[dap-output]")
+		vim.bo[output.buf].filetype = "dap-output"
+		vim.bo[output.buf].bufhidden = "hide"
+		vim.bo[output.buf].modifiable = false
+	end
+	return output.buf
+end
+
+local function output_win()
+	if not output.buf then return nil end
+	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if vim.api.nvim_win_get_buf(w) == output.buf then return w end
+	end
+end
+
+--- Show the output window (without taking focus): above the debug panel when
+--- it's open, else at the bottom.
+local function show_output()
+	if output_win() then return output_win() end
+	local cur = vim.api.nvim_get_current_win()
+	local ok, st = pcall(require, "dap-view.state")
+	local panel = ok and st.winnr and vim.api.nvim_win_is_valid(st.winnr) and st.winnr or nil
+	local win
+	if panel then
+		-- nvim_win_call restores the previous window afterwards: grab the new
+		-- split from inside the call. Then size it at the editor's expense, not
+		-- the panel's: pin the panel's height while resizing ('equalalways'
+		-- would otherwise rebalance every window).
+		local panel_h = vim.api.nvim_win_get_height(panel)
+		vim.api.nvim_win_call(panel, function()
+			vim.cmd("aboveleft split")
+			win = vim.api.nvim_get_current_win()
+		end)
+		local fix = vim.wo[panel].winfixheight
+		vim.api.nvim_win_set_height(panel, panel_h)
+		vim.wo[panel].winfixheight = true
+		vim.api.nvim_win_set_height(win, math.floor(vim.o.lines * 0.25))
+		vim.wo[panel].winfixheight = fix
+	else
+		vim.cmd("botright " .. math.floor(vim.o.lines * 0.25) .. "split")
+		win = vim.api.nvim_get_current_win()
+	end
+	vim.api.nvim_win_set_buf(win, output_buf())
+	vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn = false, false, "no"
+	vim.wo[win].winbar = " Program output"
+	if vim.api.nvim_win_is_valid(cur) then vim.api.nvim_set_current_win(cur) end
+	return win
+end
+
+--- Append text from an output event (it may end mid-line).
+local function append_output(text)
+	local buf = output_buf()
+	local lines = vim.split(output.pending .. text:gsub("\r\n", "\n"), "\n", { plain = true })
+	output.pending = table.remove(lines) -- last piece has no newline yet
+	if #lines == 0 then return end
+	vim.bo[buf].modifiable = true
+	local empty = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+	vim.api.nvim_buf_set_lines(buf, empty and 0 or -1, -1, false, lines)
+	vim.bo[buf].modifiable = false
+	local win = show_output()
+	if win ~= vim.api.nvim_get_current_win() then
+		pcall(vim.api.nvim_win_set_cursor, win, { vim.api.nvim_buf_line_count(buf), 0 }) -- follow the tail
+	end
+end
+
+local function flush_output()
+	if output.pending ~= "" then append_output("\n") end
+end
+
+local function reset_output()
+	output.pending = ""
+	if output.buf and vim.api.nvim_buf_is_valid(output.buf) then
+		vim.bo[output.buf].modifiable = true
+		vim.api.nvim_buf_set_lines(output.buf, 0, -1, false, {})
+		vim.bo[output.buf].modifiable = false
+	end
 end
 
 --- <Esc><Esc>: close the dap-view panel and the program's output terminal.
@@ -148,24 +241,21 @@ local function dap()
 			end
 			return false
 		end
-		-- Where did the program's output go? "internalConsole" (the default; Rust
-		-- and C/C++ with lldb-dap, codelldb outside Windows): into the panel's REPL.
-		-- Closing the panel on exit would take the output with it, so keep the
-		-- panel open and bring the REPL to the front instead. <Esc><Esc> or
-		-- <leader>dv close it when you're done.
-		-- "integratedTerminal" (Windows codelldb, Python): the output is in its own
-		-- terminal that stays open, so the panel can go (below).
-		local function show_output_in_panel()
-			vim.schedule(function()
-				local ok, st = pcall(require, "dap-view.state")
-				if ok and st.current_section ~= "repl" then pcall(view.show_view, "repl") end
-			end)
-		end
-
+		-- On exit the panel closes and the program's output stays. Where that
+		-- output is depends on the session:
+		-- "internalConsole" (the default; Rust and C/C++ with lldb-dap, codelldb
+		-- outside Windows): the [dap-output] window, which takes the bottom area.
+		-- "integratedTerminal" (Windows codelldb, Python): its own terminal, which
+		-- takes the bottom area once it has finished (below).
 		local close_panel = function(session)
 			local console = session and session.config and session.config.console
 			if console ~= "integratedTerminal" and console ~= "externalTerminal" then
-				show_output_in_panel()
+				vim.schedule(function()
+					flush_output()
+					view.close()
+					local w = output_win()
+					if w then pcall(vim.api.nvim_win_set_height, w, math.floor(vim.o.lines * panel_size)) end
+				end)
 				return
 			end
 			local deadline = vim.uv.now() + 5000
@@ -189,6 +279,26 @@ local function dap()
 		end
 		d.listeners.before.event_terminated["config.dap-view"] = close_panel
 		d.listeners.before.event_exited["config.dap-view"] = close_panel
+
+		-- Program output -> [dap-output]. Everything else (the adapter's own
+		-- messages) -> the REPL, as nvim-dap does by default.
+		d.defaults.fallback.on_output = function(_, body)
+			local cat = body.category
+			if cat == "stdout" or cat == "stderr" then
+				vim.schedule(function() append_output(body.output or "") end)
+			elseif cat ~= "telemetry" then
+				require("dap.repl").append(body.output or "", "$", { newline = false })
+			end
+		end
+		d.listeners.before.launch["config.output"] = function() reset_output() end
+		d.listeners.before.event_exited["config.output"] = function(_, body)
+			vim.schedule(function()
+				flush_output()
+				local buf = output_buf()
+				local has_text = vim.api.nvim_buf_line_count(buf) > 1 or vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] ~= ""
+				append_output(("%s[exited with code %s]\n"):format(has_text and "\n" or "", body and body.exitCode or "?"))
+			end)
+		end
 
 		-- A program that exits at once (no breakpoint hit) can make the adapter
 		-- send `terminated` before its configurationDone response. nvim-dap then
@@ -214,7 +324,7 @@ local D = function(fn, ...)
 	return function() dap()[fn](unpack(args)) end
 end
 
--- <F5>: continue a running session, otherwise start one. In Rust buffers,
+-- <S-F5>: continue a running session, otherwise start one. In Rust buffers,
 -- starting goes through rustaceanvim's debuggables (cargo build, then debug).
 local function f5()
 	local d = dap()
@@ -224,7 +334,10 @@ local function f5()
 	end
 	d.continue()
 end
-map("n", "<F5>", f5, "Debug: continue/start")
+-- Shift+F5 (<F5> itself runs the project command, config/run.lua). Many
+-- terminals send Shift+F5 as <F17>, so map both.
+map("n", "<S-F5>", f5, "Debug: continue/start")
+map("n", "<F17>", f5, "Debug: continue/start")
 map("n", "<F9>", D("toggle_breakpoint"), "Debug: toggle breakpoint")
 map("n", "<F10>", D("step_over"), "Debug: step over")
 map("n", "<F11>", D("step_into"), "Debug: step into")

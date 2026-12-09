@@ -44,6 +44,7 @@ lua/config/
   fold.lua                    on-demand function folding (<A-->/<A-+>)
   todo.lua                    TODO keywords: highlighting + search + ]t/[t
   extfilter.lua               <A-e> file-type filter for pickers
+  run.lua                     <F5> project run command (:RunSet / :RunReset)
   terminal.lua                toggleable terminals (snacks.terminal)
   offline.lua                 manifest / fetch / install / status logic (cross-platform)
   plugins/spec.lua            the plugin + tree-sitter parser list (plain data)
@@ -208,6 +209,7 @@ OS notes:
 | Folding | `<A-->` collapse enclosing function (repeat: next enclosing function), `<A-+>` / `<A-=>` expand. Built-ins `zo`/`zc`/`zR` still work on these folds |
 | Textobjects | `aF`/`iF` function, `ac`/`ic` class, `ao`/`io` conditional/loop, `ih` hunk, plus mini.ai builtins (`a(`, `aq`, `aa`, …) |
 | Git | `<leader>gg` lazygit (commit, stage, branches, rebase, conflicts, push), `<leader>gf` file history, `<leader>gL` repo log, `<leader>go` open on remote, `<leader>gs` stage, `gr` reset, `gp` preview, `gb`/`gB` blame, `gd` diff, `gS` status, `gl` file log |
-| Debug | `<F5>` continue/start (in Rust: pick binary/test, cargo builds it, then debugs), `<F9>` breakpoint, `<F10>`/`<F11>`/`<S-F11>` step, `<leader>d…` (`b` `B` `C` `e` `l` `r` `t` `v`) |
+| Run | `<F5>` run the project's command as a task (live log in the build panel, parsed errors, `<F5>` again restarts). Command: remembered per project (`:RunSet [cmd]`, `<leader>os`, or answer the first `<F5>` prompt), else `vim.g.run_command` from the project's `.nvim.lua`/`.nvimrc`, else asked. `:RunReset` forgets it. `%` = current file |
+| Debug | `<S-F5>` continue/start (in Rust: pick binary/test, cargo builds it, then debugs), `<F9>` breakpoint, `<F10>`/`<F11>`/`<S-F11>` step, `<leader>d…` (`b` `B` `C` `e` `l` `r` `t` `v`) |
 | Quickfix | `<leader>qf` toggle the quickfix list (beside the build output when the build panel is open), `]q`/`[q` next/previous entry, `<leader>sq` entries in a picker, `<leader>ql` diagnostics to the location list |
 | Other | `<C-s>` save, `<A-Up>`/`<A-Down>` move lines, `<leader>vs`/`hs` split, `<leader>tc` theme picker, `<leader>n` notification history, `<leader>rr`/`rR` reload/restart |

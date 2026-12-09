@@ -44,6 +44,7 @@ require("config.plugins.git")
 require("config.plugins.rust")
 require("config.plugins.debug")
 require("config.plugins.tasks")
+require("config.run")
 require("config.plugins.wakatime")
 require("config.terminal")
 
