@@ -7,6 +7,10 @@
 --                                                   https_proxy). Run online, or offline through a proxy.
 --   nvim -l scripts/offline.lua install <dir>       install from a dir of downloaded archives
 --   nvim -l scripts/offline.lua status              compare installed versions with the manifest
+--   nvim -l scripts/offline.lua tools [dir]         download (unless [dir] has them) and install
+--                                                   only the standalone tools (lazygit, plantuml,
+--                                                   mermaid-ascii) into stdpath("data")/bin.
+--                                                   Works online too: no plugin changes.
 --
 -- --triple picks the blink.cmp native library to download, e.g.
 -- x86_64-unknown-linux-gnu. Default: this machine. "none" skips it.
@@ -67,6 +71,21 @@ local ok, err = pcall(function()
 			os.exit(2)
 		end
 		log("\nall installed. Restart nvim (or <leader>rR).")
+	elseif cmd == "tools" then
+		local m = offline.read_manifest()
+		local only = { plugins = {}, parsers = {}, tools = m.tools }
+		local dir = args[2] and vim.fs.normalize(vim.fn.fnamemodify(args[2], ":p"))
+			or vim.fs.joinpath(vim.fn.stdpath("cache"), "tool-downloads")
+		local failed = offline.fetch(only, dir, triple, log)
+		local stage = vim.fs.joinpath(vim.fn.stdpath("cache"), "tool-stage")
+		vim.fn.delete(stage, "rf")
+		vim.fn.mkdir(stage, "p")
+		local problems = offline.install_tools(only, dir, stage, log)
+		vim.fn.delete(stage, "rf")
+		for _, p in ipairs(problems) do
+			log("  " .. p)
+		end
+		if #failed > 0 then die(#failed .. " download(s) failed") end
 	elseif cmd == "status" then
 		log("pack dir: " .. machine.pack_dir)
 		for _, l in ipairs(offline.status(offline.read_manifest(), machine.pack_dir)) do

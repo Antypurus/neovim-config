@@ -3,8 +3,8 @@
 local map = require("config.util").map
 
 -- <Esc>: clear search highlight, instantly. A second <Esc> within 400 ms
--- (a double-tap) also closes the build panel, the debug panel/output and
--- lazygit, from any window (config/build_panel.lua, config/plugins/debug.lua,
+-- (a double-tap) also closes the build panel, the debug panel/output, the
+-- diagram preview and lazygit, from any window (config/build_panel.lua, config/plugins/debug.lua,
 -- config/terminal.lua). This is a timer, not an <Esc><Esc> mapping, so a
 -- single <Esc> never waits for 'timeoutlen'.
 local last_esc = 0
@@ -18,6 +18,8 @@ map("n", "<Esc>", function()
 		local ok_dbg, dbg = pcall(require, "config.plugins.debug")
 		if ok_dbg and type(dbg) == "table" then dbg.close_output() end
 		if _G.__cfg_close_lazygit then _G.__cfg_close_lazygit() end
+		local ok_dia, dia = pcall(require, "config.diagrams")
+		if ok_dia then dia.close() end
 	else
 		last_esc = now
 	end

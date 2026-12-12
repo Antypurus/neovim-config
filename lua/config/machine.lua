@@ -14,6 +14,11 @@ local defaults = {
 	nerd_font = true,
 	-- WakaTime time tracking. nil = on when online, off when offline.
 	time_tracking = nil,
+	-- Discord Rich Presence. nil = on when online, off when offline.
+	discord = nil,
+	-- Images/diagrams drawn in the terminal (kitty graphics protocol).
+	-- nil = detect (Ghostty, kitty, rex, WezTerm), false = off, true = force on.
+	images = nil,
 	-- Path to codelldb if it's not on PATH (e.g. extracted from the VS Code vsix).
 	codelldb = nil,
 }

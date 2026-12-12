@@ -31,6 +31,7 @@ require("config.reload").setup()
 require("config.marks")
 require("config.fold")
 require("config.todo")
+require("config.diagrams")
 
 -- Plugin configuration (each one skips itself if its plugin is missing).
 require("config.plugins.snacks")
@@ -46,6 +47,7 @@ require("config.plugins.debug")
 require("config.plugins.tasks")
 require("config.run")
 require("config.plugins.wakatime")
+require("config.plugins.discord")
 require("config.terminal")
 
 require("config.lsp")

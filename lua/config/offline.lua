@@ -155,7 +155,7 @@ local function encode(m)
 	lines[#lines + 1] = ('  "nvim": %s,'):format(vim.json.encode(m.nvim))
 	if m.blink then lines[#lines + 1] = ('  "blink": %s,'):format(obj(m.blink, { "tag", "base" })) end
 	list("plugins", m.plugins, { "name", "src", "rev", "url", "dir" })
-	if m.tools and #m.tools > 0 then list("tools", m.tools, { "name", "version", "url" }) end
+	if m.tools and #m.tools > 0 then list("tools", m.tools, { "name", "version", "url", "os", "arch", "ext", "unavailable" }) end
 	list("parsers", m.parsers, { "lang", "src", "rev", "location", "generate", "url", "dir" }, true)
 	lines[#lines + 1] = "}"
 	return table.concat(lines, "\n") .. "\n"
@@ -193,13 +193,25 @@ function M.detect_triple()
 end
 
 --- All downloads as { file = <suggested filename>, url = ... }, deduplicated.
---- Release-asset URL of a tool for a blink-style triple (x86_64-unknown-linux-gnu ...).
+--- Release-asset URL of a tool for a blink-style triple (x86_64-unknown-linux-gnu ...),
+--- and the file name to save it as. The name always starts with
+--- "<tool>_<version>_", which is how `install` finds it. nil when the tool has
+--- no build for that platform (`unavailable` in config/plugins/spec.lua).
 local function tool_asset(tool, triple)
 	local os = triple:find("darwin") and "darwin" or triple:find("windows") and "windows" or "linux"
 	local arch = triple:match("^aarch64") and "arm64" or "x86_64"
-	local ext = os == "windows" and "zip" or "tar.gz"
-	local url = tool.url:gsub("{(%w+)}", { version = tool.version, os = os, arch = arch, ext = ext })
-	return url, url:match("([^/]+)$")
+	if vim.tbl_contains(tool.unavailable or {}, os .. "_" .. arch) then return nil end
+	local ext = tool.ext or (os == "windows" and "zip" or "tar.gz")
+	local url = tool.url:gsub("{(%w+)}", {
+		version = tool.version,
+		os = (tool.os or {})[os] or os,
+		arch = (tool.arch or {})[arch] or arch,
+		ext = ext,
+	})
+	local file = url:match("([^/]+)$")
+	local prefix = tool.name .. "_" .. tool.version .. "_"
+	if file:sub(1, #prefix) ~= prefix then file = prefix .. file end
+	return url, file
 end
 
 function M.downloads(m, triple)
@@ -223,7 +235,7 @@ function M.downloads(m, triple)
 	for _, tool in ipairs(m.tools or {}) do
 		if triple and triple ~= "none" then
 			local url, file = tool_asset(tool, triple)
-			add(file, url)
+			if url then add(file, url) end
 		end
 	end
 	return out
@@ -416,6 +428,44 @@ local function compile_parser(p, root, site, stage)
 end
 
 ---@param opts { dir: string, pack_dir: string, log: fun(s: string) }
+--- Tools: unpack release archives named "<tool>_<version>_*" from `dir` into
+--- stdpath("data")/bin (on PATH, see config/options.lua). Returns problems.
+function M.install_tools(m, dir, stage, log)
+	local problems = {}
+	local bin_dir = fs.joinpath(vim.fn.stdpath("data"), "bin")
+	for _, tool in ipairs(m.tools or {}) do
+		local exe = tool.name .. (is_win and ".exe" or "")
+		local archive
+		for name in fs.dir(dir) do
+			if name:find(tool.name .. "_" .. tool.version .. "_", 1, true) == 1 then archive = fs.joinpath(dir, name) end
+		end
+		if archive then
+			local out = fs.joinpath(stage, "tool-" .. tool.name)
+			vim.fn.mkdir(out, "p")
+			local ok, err = pcall(extract, archive, out)
+			local found
+			if ok then
+				for name, kind in fs.dir(out, { depth = 3 }) do
+					if kind == "file" and vim.fs.basename(name) == exe then found = fs.joinpath(out, name) end
+				end
+			end
+			if found then
+				vim.fn.mkdir(bin_dir, "p")
+				move_file(found, fs.joinpath(bin_dir, exe))
+				if not is_win then uv.fs_chmod(fs.joinpath(bin_dir, exe), tonumber("755", 8)) end
+				write_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version"), tool.version)
+				log(("tool   %-20s %s"):format(tool.name, tool.version))
+			else
+				problems[#problems + 1] = ("tool %s: could not unpack %s %s"):format(tool.name, archive, err or "")
+			end
+		elseif read_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version")) ~= tool.version then
+			problems[#problems + 1] = ("tool %s: no %s_%s_* archive in %s (optional)"):format(tool.name, tool.name, tool.version, dir)
+		end
+	end
+
+	return problems
+end
+
 function M.install(m, opts)
 	local log, pack_dir, site = opts.log, opts.pack_dir, data_site()
 	local stage = fs.joinpath(vim.fn.stdpath("cache"), "offline-stage")
@@ -497,37 +547,8 @@ function M.install(m, opts)
 		end
 	end
 
-	-- 4. Tools: unpack release archives named "<tool>_<version>_*" into data/bin.
-	local bin_dir = fs.joinpath(vim.fn.stdpath("data"), "bin")
-	for _, tool in ipairs(m.tools or {}) do
-		local exe = tool.name .. (is_win and ".exe" or "")
-		local archive
-		for name in fs.dir(opts.dir) do
-			if name:find(tool.name .. "_" .. tool.version .. "_", 1, true) == 1 then archive = fs.joinpath(opts.dir, name) end
-		end
-		if archive then
-			local out = fs.joinpath(stage, "tool-" .. tool.name)
-			vim.fn.mkdir(out, "p")
-			local ok, err = pcall(extract, archive, out)
-			local found
-			if ok then
-				for name, kind in fs.dir(out, { depth = 3 }) do
-					if kind == "file" and vim.fs.basename(name) == exe then found = fs.joinpath(out, name) end
-				end
-			end
-			if found then
-				vim.fn.mkdir(bin_dir, "p")
-				move_file(found, fs.joinpath(bin_dir, exe))
-				if not is_win then uv.fs_chmod(fs.joinpath(bin_dir, exe), tonumber("755", 8)) end
-				write_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version"), tool.version)
-				log(("tool   %-20s %s"):format(tool.name, tool.version))
-			else
-				problems[#problems + 1] = ("tool %s: could not unpack %s %s"):format(tool.name, archive, err or "")
-			end
-		elseif read_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version")) ~= tool.version then
-			problems[#problems + 1] = ("tool %s: no %s_%s_* archive in %s (optional)"):format(tool.name, tool.name, tool.version, opts.dir)
-		end
-	end
+	-- 4. Tools
+	vim.list_extend(problems, M.install_tools(m, opts.dir, stage, log))
 
 	rm_rf(stage)
 	return problems

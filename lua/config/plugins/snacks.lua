@@ -18,6 +18,8 @@ if not package.loaded["snacks"] or not require("snacks").did_setup then
 		picker = { ui_select = true },
 		explorer = { replace_netrw = true },
 		words = { debounce = 150 }, -- highlight references under cursor, ]] / [[ to jump
+		-- Images, diagrams and math drawn in the terminal (config/diagrams.lua).
+		image = require("config.diagrams").snacks_image(),
 	})
 end
 

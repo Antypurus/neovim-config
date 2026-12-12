@@ -50,6 +50,10 @@ M.plugins = {
 	-- (config/plugins/wakatime.lua). Off by default on offline machines.
 	{ src = gh("wakatime/vim-wakatime"), data = { lazy = true } },
 
+	-- Discord Rich Presence. Loaded after startup, and only where enabled
+	-- (config/plugins/discord.lua). Off by default on offline machines.
+	{ src = gh("vyfor/cord.nvim"), version = vim.version.range("2"), data = { lazy = true } },
+
 	-- Debugging -----------------------------------------------------------------
 	{ src = gh("mfussenegger/nvim-dap") },
 	{ src = gh("igorlfs/nvim-dap-view"), version = vim.version.range("1") },
@@ -81,12 +85,32 @@ M.themes = {
 -- normally get them from a package manager. Offline boxes get the release
 -- archive through scripts/offline.lua, which unpacks the binary into
 -- stdpath("data")/bin (put on PATH by config/options.lua).
--- {os} = linux|darwin|windows, {arch} = x86_64|arm64, {ext} = tar.gz|zip
+-- {os} = linux|darwin|windows, {arch} = x86_64|arm64, {ext} = tar.gz|zip.
+-- A tool can rename them for its asset names (`os`, `arch` maps), fix `ext`,
+-- and list platforms it has no build for (`unavailable`, "<os>_<arch>").
 M.tools = {
 	{
 		name = "lazygit",
 		version = "0.67.0",
 		url = "https://github.com/jesseduffield/lazygit/releases/download/v{version}/lazygit_{version}_{os}_{arch}.{ext}",
+	},
+	-- Diagrams (config/diagrams.lua). PlantUML's native build: no Java needed.
+	-- (No Intel-Mac build: there, `brew install plantuml` or plantuml.jar + Java.)
+	{
+		name = "plantuml",
+		version = "1.2026.10",
+		url = "https://github.com/plantuml/plantuml/releases/download/v{version}/native-plantuml-{os}-{arch}-{version}.{ext}",
+		os = { darwin = "macos" },
+		arch = { x86_64 = "amd64" },
+		ext = "zip",
+		unavailable = { "darwin_x86_64" },
+	},
+	-- Mermaid flowcharts and sequence diagrams as text, for terminals without images.
+	{
+		name = "mermaid-ascii",
+		version = "1.6.2",
+		url = "https://github.com/AlexanderGrooff/mermaid-ascii/releases/download/{version}/mermaid-ascii_{os}_{arch}.{ext}",
+		os = { darwin = "Darwin", linux = "Linux", windows = "Windows" },
 	},
 }
 
@@ -101,6 +125,10 @@ M.parsers = {
 	"c", "cpp", "rust", "python", "bash", "powershell", "lua", "luadoc",
 	"vim", "vimdoc", "query", "regex", "printf", "comment", "doxygen",
 	"markdown", "markdown_inline", "json", "toml", "yaml", "ini",
+	-- latex: also how $math$ in Markdown is found for inline rendering
+	-- (config/diagrams.lua). Built with `tree-sitter generate`, so offline
+	-- boxes need the tree-sitter CLI to compile it (optional).
+	"latex",
 	"cmake", "make", "ninja", "diff", "gitcommit", "git_rebase", "gitignore",
 	"sql", "dockerfile", "hcl",
 	"html", "css", "scss", "javascript", "typescript", "tsx", "jsdoc",

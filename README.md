@@ -18,6 +18,7 @@ shell/PowerShell scripting. It runs on two kinds of machine: networked
 | conform.nvim | Formatting. |
 | render-markdown.nvim | Markdown rendered in the buffer (headings, tables, code blocks, checkboxes, callouts). Loaded when the first Markdown file opens; raw text in insert mode and on the cursor line. |
 | vim-wakatime | Time tracking. Loaded after startup, per machine: on when online, off when offline (`time_tracking` in `local.lua`). `:WakaTimeApiKey` once; today's total in the statusline, `<leader>tw`. |
+| cord.nvim | Discord Rich Presence (file, project, idle). Loaded after startup, per machine: on when online, off when offline (`discord` in `local.lua`). Downloads its server binary on first run; reconnects when Discord starts later. `<leader>tp` hides/shows it. |
 | overseer.nvim | Task runner: commands and builds as tracked tasks with live logs, status, notifications, quickfix errors, re-run. |
 | neogen | Doc comments from tree-sitter: Doxygen (C/C++), rustdoc, Google docstrings (Python), Google shell style, EmmyLua. |
 | gitsigns.nvim | Git hunks and blame. |
@@ -43,6 +44,8 @@ lua/config/
   search.lua                  repo search with exact/regex ↔ fuzzy mode swap
   fold.lua                    on-demand function folding (<A-->/<A-+>)
   todo.lua                    TODO keywords: highlighting + search + ]t/[t
+  diagrams.lua                Mermaid / PlantUML / Graphviz: inline images, preview split
+  diagram_render.lua          diagram source -> png/svg/text (also used by scripts/render-diagram.lua)
   extfilter.lua               <A-e> file-type filter for pickers
   run.lua                     <F5> project run command (:RunSet / :RunReset)
   terminal.lua                toggleable terminals (snacks.terminal)
@@ -126,8 +129,9 @@ nvim -l scripts/offline.lua status
   matched by their contents, not their file names. Plugins that are no longer
   in the spec get removed.
 * Places blink's prebuilt library.
-* Unpacks pinned tools (currently **lazygit**) into `stdpath("data")/bin`,
-  which the config puts on PATH. Optional: skip the archive if the box has lazygit.
+* Unpacks pinned tools (**lazygit**, **plantuml** native build, **mermaid-ascii**)
+  into `stdpath("data")/bin`, which the config puts on PATH. Each is optional.
+  `nvim -l scripts/offline.lua tools [dir]` does only this step (online too).
 * Compiles each tree-sitter parser and copies its queries. Up-to-date parsers
   are skipped.
 
@@ -186,6 +190,42 @@ Python/Rust/SQL/CMake/Dockerfile, 2 spaces for web/JSON/YAML. A project's
 Also install `rg` (grep) and `fd` (faster file listing). Without them, the
 picker falls back to slower built-in methods.
 
+## Diagrams
+
+Mermaid, PlantUML (UML), Graphviz and SVG, in three ways depending on the terminal:
+
+* **Inline in Markdown** (Ghostty, kitty, rex, WezTerm: the kitty graphics
+  protocol). ```` ```mermaid ````, ```` ```plantuml ```` / `puml` / `uml`, and
+  ```` ```dot ```` and ```` ```svg ```` blocks are drawn as images below the code, and so are
+  `$math$`, `$$math$$` and image links (including `.svg`). `<leader>ti` turns this off/on per buffer.
+* **Preview split** (`<leader>cv`, on any OS): the diagram under the cursor
+  opens on the right and redraws on save. A diagram is a whole
+  `.puml`/`.mmd`/`.dot`/`.svg` file, a fenced block in Markdown,
+  `@startuml … @enduml` anywhere (including inside code comments), or an
+  `<svg>` element in HTML/JSX/TSX. `.svg` files stay editable XML: edit on the
+  left, save, and the render on the right updates. It shows an
+  image where the terminal can, otherwise text art (PlantUML sequence diagrams,
+  Mermaid flowcharts/sequence diagrams). If neither is possible it opens the
+  system viewer.
+* **System viewer** (`<leader>cV`): svg in the OS viewer, for zooming.
+
+Windows Terminal and Alacritty can't show images (Windows Terminal only has
+sixel, which snacks doesn't support), so on Windows you get the text preview and
+the system viewer until you switch to rex.
+
+| Tool | For | Install |
+|---|---|---|
+| `plantuml` | PlantUML (native build, no Java) | `nvim -l scripts/offline.lua tools` (also offline). Intel Mac: `brew install plantuml` |
+| `mermaid-ascii` | Mermaid as text | `nvim -l scripts/offline.lua tools` |
+| `mmdc` | Mermaid as images | `npm i -g @mermaid-js/mermaid-cli` (downloads Chromium; skip on offline boxes) |
+| `dot` | Graphviz | `brew/apt/winget install graphviz` |
+| `rsvg-convert` | SVG (accurate; else ImageMagick's weaker SVG reader) | `brew install librsvg`, `apt install librsvg2-bin`, Windows: `scoop install librsvg` / MSYS2 |
+| ImageMagick | any image in the terminal | `brew/apt/winget install imagemagick` |
+| `pdflatex` or `tectonic` | `$math$` (also needs the `latex` tree-sitter parser, which is in the parser list, and Ghostscript, which ImageMagick uses to read PDFs) | TeX distribution (MacTeX / TeX Live / MiKTeX), or `tectonic` alone |
+
+`images = false` in `local.lua` turns terminal images off; `true` forces them
+on when detection fails (e.g. inside tmux started from another terminal).
+
 OS notes:
 
 * **Windows:** if `pwsh` is installed it becomes `'shell'`. System clipboard
@@ -212,4 +252,5 @@ OS notes:
 | Run | `<F5>` run the project's command as a task (live log in the build panel, parsed errors, `<F5>` again restarts). Command: remembered per project (`:RunSet [cmd]`, `<leader>os`, or answer the first `<F5>` prompt), else `vim.g.run_command` from the project's `.nvim.lua`/`.nvimrc`, else asked. `:RunReset` forgets it. `%` = current file |
 | Debug | `<S-F5>` continue/start (in Rust: pick binary/test, cargo builds it, then debugs), `<F9>` breakpoint, `<F10>`/`<F11>`/`<S-F11>` step, `<leader>d…` (`b` `B` `C` `e` `l` `r` `t` `v`) |
 | Quickfix | `<leader>qf` toggle the quickfix list (beside the build output when the build panel is open), `]q`/`[q` next/previous entry, `<leader>sq` entries in a picker, `<leader>ql` diagnostics to the location list |
-| Other | `<C-s>` save, `<A-Up>`/`<A-Down>` move lines, `<leader>vs`/`hs` split, `<leader>tc` theme picker, `<leader>n` notification history, `<leader>rr`/`rR` reload/restart |
+| Diagrams | `<leader>cv` preview diagram under cursor (again: close), `<leader>cV` open in system viewer, `<leader>ti` toggle inline images, `:Diagram [preview|open|text]` |
+| Other | `<C-s>` save, `<A-Up>`/`<A-Down>` move lines, `<leader>vs`/`hs` split, `<leader>tc` theme picker, `<leader>tp` toggle Discord presence, `<leader>n` notification history, `<leader>rr`/`rR` reload/restart |

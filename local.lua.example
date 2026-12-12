@@ -9,5 +9,7 @@ return {
 	-- auto_reload = true,   -- reload on every save of a config file
 	-- nerd_font = false,    -- terminal font has no Nerd Font glyphs
 	-- time_tracking = false,  -- WakaTime (default: on when online, off when offline)
+	-- discord = false,        -- Discord presence (default: on when online, off when offline)
+	-- images = false,         -- inline images/diagrams (default: detect the terminal)
 	-- codelldb = "/opt/codelldb/adapter/codelldb",  -- if not on PATH
 }
