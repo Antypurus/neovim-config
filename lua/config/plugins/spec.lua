@@ -88,6 +88,8 @@ M.themes = {
 -- {os} = linux|darwin|windows, {arch} = x86_64|arm64, {ext} = tar.gz|zip.
 -- A tool can rename them for its asset names (`os`, `arch` maps), fix `ext`,
 -- and list platforms it has no build for (`unavailable`, "<os>_<arch>").
+-- `keep_dir`: install the whole unpacked folder to data/tools/<name> (also on
+-- PATH) instead of just the binary to data/bin.
 M.tools = {
 	{
 		name = "lazygit",
@@ -104,6 +106,8 @@ M.tools = {
 		arch = { x86_64 = "amd64" },
 		ext = "zip",
 		unavailable = { "darwin_x86_64" },
+		-- Linux/Windows builds load libjava/awt/... from their own folder.
+		keep_dir = true,
 	},
 	-- Mermaid flowcharts and sequence diagrams as text, for terminals without images.
 	{

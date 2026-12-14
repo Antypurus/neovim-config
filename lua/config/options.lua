@@ -60,12 +60,23 @@ o.shiftwidth = 4
 o.softtabstop = 4
 o.expandtab = false
 
--- Tools unpacked by scripts/offline.lua (e.g. lazygit) live in data/bin.
--- Put that dir first on PATH, if it exists.
+-- Tools unpacked by scripts/offline.lua live in data/bin (single binaries,
+-- e.g. lazygit) and data/tools/<name> (programs that need the libraries
+-- shipped next to them, e.g. plantuml on Linux/Windows). Put those dirs first
+-- on PATH, if they exist.
 do
-	local bin = vim.fs.joinpath(vim.fn.stdpath("data"), "bin")
+	local data = vim.fn.stdpath("data")
 	local sep = vim.fn.has("win32") == 1 and ";" or ":"
-	if vim.uv.fs_stat(bin) and not (vim.env.PATH or ""):find(bin, 1, true) then vim.env.PATH = bin .. sep .. vim.env.PATH end
+	local dirs = { vim.fs.joinpath(data, "bin") }
+	local tools = vim.fs.joinpath(data, "tools")
+	if vim.uv.fs_stat(tools) then
+		for name, kind in vim.fs.dir(tools) do
+			if kind == "directory" then dirs[#dirs + 1] = vim.fs.joinpath(tools, name) end
+		end
+	end
+	for _, d in ipairs(dirs) do
+		if vim.uv.fs_stat(d) and not (vim.env.PATH or ""):find(d, 1, true) then vim.env.PATH = d .. sep .. vim.env.PATH end
+	end
 end
 
 -- Clipboard is set after startup. The provider probe (pbcopy/xclip/...) is slow.
@@ -108,5 +119,11 @@ vim.diagnostic.config({
 	underline = { severity = { min = vim.diagnostic.severity.WARN } },
 	virtual_text = true,
 	virtual_lines = false,
-	jump = { float = true },
+	-- Show the diagnostic in a float after ]d / [d. 0.13 replaced `float = true`
+	-- with an on_jump callback (the old key still works there, with a warning).
+	jump = vim.fn.has("nvim-0.13") == 1 and {
+		on_jump = function(diagnostic, bufnr)
+			if diagnostic then vim.diagnostic.open_float({ bufnr = bufnr, scope = "cursor", focus = false }) end
+		end,
+	} or { float = true },
 })

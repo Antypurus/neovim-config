@@ -28,8 +28,11 @@ local function exe(name)
 	if p ~= "" then return p end
 	-- stdpath("data")/bin is on PATH inside the editor (config/options.lua),
 	-- but not necessarily in a `nvim -l` child started from elsewhere.
-	local local_bin = vim.fs.joinpath(vim.fn.stdpath("data"), "bin", name .. (is_win and ".exe" or ""))
-	if vim.uv.fs_stat(local_bin) then return local_bin end
+	local file = name .. (is_win and ".exe" or "")
+	for _, dir in ipairs({ "bin", "tools/" .. name }) do
+		local p = vim.fs.joinpath(vim.fn.stdpath("data"), dir, file)
+		if vim.uv.fs_stat(p) then return p end
+	end
 end
 
 local function plantuml()

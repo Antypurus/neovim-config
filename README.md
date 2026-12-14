@@ -98,6 +98,37 @@ One-time setup: `cp local.lua.example local.lua` (it sets `offline = true`). You
 can also set `NVIM_OFFLINE=1`. In offline mode nvim never runs git and never
 touches the network.
 
+### Easiest: one zip through a GitHub release
+
+At home (online), build one zip with everything for the work machine's
+platform: plugins, parser sources, blink's library, the tools and codelldb.
+Parsers that must be generated from their grammar (latex) are generated here,
+so the work machine needs only a C compiler, not the tree-sitter CLI.
+
+```sh
+# commit + push the config first: the bundle matches its pack-manifest.json
+nvim -l scripts/offline.lua bundle --triple x86_64-pc-windows-msvc            # -> nvim-offline-x86_64-pc-windows-msvc.zip
+nvim -l scripts/offline.lua bundle --triple x86_64-pc-windows-msvc --upload offline-2026-12   # same, and attach it to that release (gh CLI)
+nvim -l scripts/offline.lua bundle --triple x86_64-pc-windows-msvc,x86_64-unknown-linux-gnu   # several platforms
+```
+
+Downloads are cached in `stdpath("cache")/offline-bundle/<triple>`, so a rebuild
+only fetches what changed. Without `--upload`, create the release on GitHub and
+attach the zip by hand. The command prints the `wget` line to use.
+
+On the work machine, pull the config, then:
+
+```sh
+wget https://github.com/Antypurus/neovim-config/releases/download/<tag>/nvim-offline-x86_64-pc-windows-msvc.zip
+nvim -l scripts/offline.lua install nvim-offline-x86_64-pc-windows-msvc.zip
+```
+
+`install` takes the zip directly. It warns if the zip was made for another
+platform, or from a config whose plugin versions differ from the one checked out.
+It also installs codelldb from the zip.
+
+### By hand
+
 Get the downloads. Every URL is pinned to an exact revision in `pack-manifest.json`:
 
 ```sh

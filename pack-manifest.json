@@ -1,5 +1,5 @@
 {
-  "nvim": "0.12.7",
+  "nvim": "0.13.0",
   "blink": { "tag": "v1.10.2", "base": "https://github.com/saghen/blink.cmp/releases/download/v1.10.2/" },
   "plugins": [
     { "name": "snacks.nvim", "src": "https://github.com/folke/snacks.nvim", "rev": "882c996cf28183f4d63640de0b4c02ec886d01f2", "url": "https://github.com/folke/snacks.nvim/archive/882c996cf28183f4d63640de0b4c02ec886d01f2.tar.gz", "dir": "snacks.nvim-882c996cf28183f4d63640de0b4c02ec886d01f2" },
@@ -37,8 +37,8 @@
   ],
   "tools": [
     { "name": "lazygit", "version": "0.67.0", "url": "https://github.com/jesseduffield/lazygit/releases/download/v{version}/lazygit_{version}_{os}_{arch}.{ext}" },
-    { "name": "plantuml", "version": "1.2026.10", "url": "https://github.com/plantuml/plantuml/releases/download/v{version}/native-plantuml-{os}-{arch}-{version}.{ext}", "os": {"darwin":"macos"}, "arch": {"x86_64":"amd64"}, "ext": "zip", "unavailable": ["darwin_x86_64"] },
-    { "name": "mermaid-ascii", "version": "1.6.2", "url": "https://github.com/AlexanderGrooff/mermaid-ascii/releases/download/{version}/mermaid-ascii_{os}_{arch}.{ext}", "os": {"windows":"Windows","darwin":"Darwin","linux":"Linux"} }
+    { "name": "plantuml", "version": "1.2026.10", "url": "https://github.com/plantuml/plantuml/releases/download/v{version}/native-plantuml-{os}-{arch}-{version}.{ext}", "os": {"darwin":"macos"}, "arch": {"x86_64":"amd64"}, "ext": "zip", "unavailable": ["darwin_x86_64"], "keep_dir": true },
+    { "name": "mermaid-ascii", "version": "1.6.2", "url": "https://github.com/AlexanderGrooff/mermaid-ascii/releases/download/{version}/mermaid-ascii_{os}_{arch}.{ext}", "os": {"darwin":"Darwin","linux":"Linux","windows":"Windows"} }
   ],
   "parsers": [
     { "lang": "c", "src": "https://github.com/tree-sitter-grammars/tree-sitter-c", "rev": "f3202ac4f1041e0b0a2b908147d5dd0e951da7b1", "url": "https://github.com/tree-sitter-grammars/tree-sitter-c/archive/f3202ac4f1041e0b0a2b908147d5dd0e951da7b1.tar.gz", "dir": "tree-sitter-c-f3202ac4f1041e0b0a2b908147d5dd0e951da7b1" },

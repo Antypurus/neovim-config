@@ -155,7 +155,7 @@ local function encode(m)
 	lines[#lines + 1] = ('  "nvim": %s,'):format(vim.json.encode(m.nvim))
 	if m.blink then lines[#lines + 1] = ('  "blink": %s,'):format(obj(m.blink, { "tag", "base" })) end
 	list("plugins", m.plugins, { "name", "src", "rev", "url", "dir" })
-	if m.tools and #m.tools > 0 then list("tools", m.tools, { "name", "version", "url", "os", "arch", "ext", "unavailable" }) end
+	if m.tools and #m.tools > 0 then list("tools", m.tools, { "name", "version", "url", "os", "arch", "ext", "unavailable", "keep_dir" }) end
 	list("parsers", m.parsers, { "lang", "src", "rev", "location", "generate", "url", "dir" }, true)
 	lines[#lines + 1] = "}"
 	return table.concat(lines, "\n") .. "\n"
@@ -241,25 +241,29 @@ function M.downloads(m, triple)
 	return out
 end
 
+--- Download `url` to `dest` unless it is already there. Returns true on success.
+local function fetch_one(url, dest, log)
+	if uv.fs_stat(dest) then
+		log("have   " .. fs.basename(dest))
+		return true
+	end
+	log("fetch  " .. url)
+	-- curl honours https_proxy/HTTPS_PROXY/ALL_PROXY from the environment.
+	local r = vim.system({ "curl", "-fsSL", "--retry", "2", "-o", dest .. ".part", url }):wait()
+	if r.code == 0 then
+		uv.fs_rename(dest .. ".part", dest)
+		return true
+	end
+	os.remove(dest .. ".part")
+	log("  FAILED (" .. r.code .. ")")
+	return false
+end
+
 function M.fetch(m, dir, triple, log)
 	vim.fn.mkdir(dir, "p")
 	local failed = {}
 	for _, d in ipairs(M.downloads(m, triple)) do
-		local dest = fs.joinpath(dir, d.file)
-		if uv.fs_stat(dest) then
-			log("have   " .. d.file)
-		else
-			log("fetch  " .. d.url)
-			-- curl honours https_proxy/HTTPS_PROXY/ALL_PROXY from the environment.
-			local r = vim.system({ "curl", "-fsSL", "--retry", "2", "-o", dest .. ".part", d.url }):wait()
-			if r.code == 0 then
-				uv.fs_rename(dest .. ".part", dest)
-			else
-				os.remove(dest .. ".part")
-				failed[#failed + 1] = d.url
-				log("  FAILED (" .. r.code .. ")")
-			end
-		end
+		if not fetch_one(d.url, fs.joinpath(dir, d.file), log) then failed[#failed + 1] = d.url end
 	end
 	return failed
 end
@@ -317,6 +321,12 @@ end
 --- Extract a .tar.gz/.tgz/.zip. On Windows 10+ and macOS, `tar` is bsdtar and
 --- reads zip too. On Linux, zip needs `unzip` (GNU tar can't read zip).
 local function extract(path, out)
+	-- Windows: System32's tar is bsdtar (reads zip). Git for Windows often puts
+	-- its GNU tar first on PATH, which can't.
+	if path:match("%.zip$") and is_win then
+		local t = fs.joinpath(vim.env.SystemRoot or "C:/Windows", "System32", "tar.exe")
+		if uv.fs_stat(t) then return sh({ t, "-xf", path, "-C", out }) end
+	end
 	if path:match("%.zip$") and not (is_win or is_mac) then
 		if vim.fn.executable("unzip") == 1 then return sh({ "unzip", "-q", path, "-d", out }) end
 		if vim.fn.executable("bsdtar") == 1 then return sh({ "bsdtar", "-xf", path, "-C", out }) end
@@ -371,14 +381,27 @@ function M.find_compiler()
 	return nil
 end
 
-local function compile_parser(p, root, site, stage)
+--- `tree-sitter generate` the way nvim-treesitter runs it: from src/grammar.json
+--- when the grammar ships one (no Node.js needed), at Neovim's parser ABI.
+local function ts_generate(src_root)
+	local cmd = { "tree-sitter", "generate", "--abi", tostring(vim.treesitter.language_version) }
+	if uv.fs_stat(fs.joinpath(src_root, "src", "grammar.json")) then cmd[#cmd + 1] = "src/grammar.json" end
+	sh(cmd, { cwd = src_root, env = { TREE_SITTER_JS_RUNTIME = "native" } })
+end
+
+--- `generated`: dir with <lang>/src from `bundle` (parser.c already generated),
+--- so offline boxes don't need the tree-sitter CLI.
+local function compile_parser(p, root, site, stage, generated)
 	local src_root = p.location and fs.joinpath(root, p.location) or root
 	local src = fs.joinpath(src_root, "src")
-	if p.generate or not uv.fs_stat(fs.joinpath(src, "parser.c")) then
+	local pre = generated and fs.joinpath(generated, p.lang, "src")
+	if pre and uv.fs_stat(fs.joinpath(pre, "parser.c")) and read_file(fs.joinpath(generated, p.lang, ".rev")) == p.rev then
+		copy_tree(pre, src)
+	elseif p.generate or not uv.fs_stat(fs.joinpath(src, "parser.c")) then
 		if vim.fn.executable("tree-sitter") == 0 then
-			return false, "needs `tree-sitter generate` but the tree-sitter CLI is not installed"
+			return false, "needs `tree-sitter generate` but the tree-sitter CLI is not installed (a bundle made with `bundle` on a machine that has it avoids this)"
 		end
-		sh({ "tree-sitter", "generate" }, { cwd = src_root })
+		ts_generate(src_root)
 	end
 
 	local cc = M.find_compiler()
@@ -449,10 +472,19 @@ function M.install_tools(m, dir, stage, log)
 					if kind == "file" and vim.fs.basename(name) == exe then found = fs.joinpath(out, name) end
 				end
 			end
-			if found then
+			if found and tool.keep_dir then
+				-- The binary loads libraries from its own folder: keep the folder.
+				local dest = fs.joinpath(vim.fn.stdpath("data"), "tools", tool.name)
+				copy_dir(fs.dirname(found), dest)
+				if not is_win then uv.fs_chmod(fs.joinpath(dest, exe), tonumber("755", 8)) end
+				os.remove(fs.joinpath(bin_dir, exe)) -- older single-binary install
+				vim.fn.mkdir(bin_dir, "p")
+			elseif found then
 				vim.fn.mkdir(bin_dir, "p")
 				move_file(found, fs.joinpath(bin_dir, exe))
 				if not is_win then uv.fs_chmod(fs.joinpath(bin_dir, exe), tonumber("755", 8)) end
+			end
+			if found then
 				write_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version"), tool.version)
 				log(("tool   %-20s %s"):format(tool.name, tool.version))
 			else
@@ -531,7 +563,7 @@ function M.install(m, opts)
 				local up_to_date = read_file(revfile) == p.rev and uv.fs_stat(fs.joinpath(site, "parser", p.lang .. ".so"))
 				local root = sources[p.dir]
 				if root and not up_to_date then
-					local ok, err = compile_parser(p, root, site, stage)
+					local ok, err = compile_parser(p, root, site, stage, fs.joinpath(opts.dir, "generated"))
 					if ok then
 						write_file(revfile, p.rev)
 						log(("parser %-20s %s"):format(p.lang, p.rev:sub(1, 12)))
@@ -581,6 +613,186 @@ function M.status(m, pack_dir)
 		end
 	end
 	return lines
+end
+
+---------------------------------------------------------------------------
+-- Bundle: everything an offline machine needs, in one zip
+---------------------------------------------------------------------------
+M.bundle_info = "bundle-info.json"
+
+--- codelldb release asset for a triple (same names as scripts/codelldb.lua).
+function M.codelldb_asset(triple)
+	local os = triple:find("darwin") and "darwin" or triple:find("windows") and "win32" or "linux"
+	local arch = triple:match("^aarch64") and "arm64" or "x64"
+	local file = ("codelldb-%s-%s.vsix"):format(os, arch)
+	return "https://github.com/vadimcn/codelldb/releases/latest/download/" .. file, file
+end
+
+--- bsdtar: reads and writes zip. Windows/macOS ship it; on Linux it's optional.
+local function bsdtar()
+	if is_win then
+		local t = fs.joinpath(vim.env.SystemRoot or "C:/Windows", "System32", "tar.exe")
+		if uv.fs_stat(t) then return t end
+	elseif is_mac and uv.fs_stat("/usr/bin/tar") then
+		return "/usr/bin/tar" -- plain `tar` may be Homebrew's GNU tar
+	end
+	if vim.fn.executable("bsdtar") == 1 then return "bsdtar" end
+end
+
+--- Pack the contents of `dir` (not the dir itself) into `out` (.zip or .tar.gz).
+local function pack(dir, out)
+	local names = {}
+	for name in fs.dir(dir) do
+		names[#names + 1] = name
+	end
+	table.sort(names)
+	os.remove(out)
+	if out:match("%.tar%.gz$") or out:match("%.tgz$") then
+		return sh(vim.list_extend({ "tar", "-czf", out }, names), { cwd = dir })
+	end
+	local t = bsdtar()
+	if t then return sh(vim.list_extend({ t, "-a", "-cf", out }, names), { cwd = dir }) end
+	if vim.fn.executable("zip") == 1 then return sh(vim.list_extend({ "zip", "-qr", out }, names), { cwd = dir }) end
+	error("need `zip` or bsdtar to write a .zip (or name the output .tar.gz)", 0)
+end
+
+--- Short commit of the config, marked when the manifest has uncommitted
+--- changes (then the work machine can't pull exactly what the bundle matches).
+local function git_rev(dir)
+	local r = vim.system({ "git", "rev-parse", "--short", "HEAD" }, { cwd = dir, text = true }):wait()
+	if r.code ~= 0 then return nil end
+	local d = vim.system({ "git", "status", "--porcelain", "--", "pack-manifest.json" }, { cwd = dir, text = true }):wait()
+	return vim.trim(r.stdout) .. (vim.trim(d.stdout or "") ~= "" and "+uncommitted-manifest" or "")
+end
+
+local bundle_readme = [[
+Neovim offline bundle for %s
+Built %s from config %s (Neovim %s).
+
+Install (from the config dir, ~/.config/nvim or %%LOCALAPPDATA%%\nvim):
+
+    nvim -l scripts/offline.lua install <this zip>
+
+The config itself is not in here: pull it first, at the commit above or later
+(the plugin versions come from its pack-manifest.json).
+]]
+
+--- Download everything for `triple` and pack it into one zip.
+--- Downloads are cached in stdpath("cache")/offline-bundle/<triple>, so a rebuild
+--- only fetches what changed. Returns the zip path and the URLs that failed.
+---@param opts { triple: string, out: string, codelldb?: boolean, log: fun(s: string) }
+function M.bundle(m, opts)
+	local log, triple = opts.log, opts.triple
+	local dir = fs.joinpath(vim.fn.stdpath("cache"), "offline-bundle", triple)
+	vim.fn.mkdir(dir, "p")
+	local keep = { [M.bundle_info] = true, ["pack-manifest.json"] = true, ["README.txt"] = true, generated = true }
+
+	-- 1. Plugins, parser sources, blink library, tools.
+	local failed = M.fetch(m, dir, triple, log)
+	for _, d in ipairs(M.downloads(m, triple)) do
+		keep[d.file] = true
+	end
+
+	-- 2. codelldb (installed by scripts/codelldb.lua --from on the other side).
+	if opts.codelldb ~= false then
+		local url, file = M.codelldb_asset(triple)
+		keep[file] = true
+		-- "latest": always re-check, so a new codelldb release is picked up.
+		os.remove(fs.joinpath(dir, file))
+		if not fetch_one(url, fs.joinpath(dir, file), log) then failed[#failed + 1] = url end
+	end
+
+	-- 3. Parsers that must be generated from their grammar: generate here, so
+	--    the offline box needs only a C compiler. parser.c is plain C, the same
+	--    for every OS.
+	local gen = fs.joinpath(dir, "generated")
+	for _, p in ipairs(m.parsers) do
+		if p.generate and p.url then
+			local out = fs.joinpath(gen, p.lang)
+			if read_file(fs.joinpath(out, ".rev")) == p.rev then
+				log("have   generated " .. p.lang)
+			elseif vim.fn.executable("tree-sitter") == 0 then
+				log("skip   generated " .. p.lang .. ": no tree-sitter CLI here (the offline box will need one)")
+			else
+				local stage = fs.joinpath(vim.fn.stdpath("cache"), "offline-gen-" .. p.lang)
+				rm_rf(stage)
+				vim.fn.mkdir(stage, "p")
+				local ok, err = pcall(function()
+					extract(fs.joinpath(dir, p.dir .. ".tar.gz"), stage)
+					local root = fs.joinpath(stage, p.dir)
+					local src_root = p.location and fs.joinpath(root, p.location) or root
+					ts_generate(src_root)
+					rm_rf(out)
+					copy_tree(fs.joinpath(src_root, "src"), fs.joinpath(out, "src"))
+					write_file(fs.joinpath(out, ".rev"), p.rev)
+				end)
+				rm_rf(stage)
+				log(ok and ("gen    " .. p.lang) or ("FAILED generating " .. p.lang .. ": " .. tostring(err)))
+			end
+		end
+	end
+	-- Generated parsers that are no longer in the manifest.
+	if uv.fs_stat(gen) then
+		local want = {}
+		for _, p in ipairs(m.parsers) do
+			if p.generate then want[p.lang] = true end
+		end
+		for name in fs.dir(gen) do
+			if not want[name] then rm_rf(fs.joinpath(gen, name)) end
+		end
+	end
+
+	-- 4. What this is, and how to install it.
+	local rev = git_rev(config_root()) or "?"
+	if rev:find("uncommitted") then
+		log("NOTE   pack-manifest.json has uncommitted changes: commit and push it, or the work machine's config won't match this bundle")
+	end
+	local now = os.date("!%Y-%m-%d %H:%M UTC")
+	write_file(fs.joinpath(dir, "pack-manifest.json"), read_file(M.manifest_path()) or "")
+	write_file(fs.joinpath(dir, M.bundle_info), vim.json.encode({ triple = triple, config = rev, built = now, nvim = m.nvim }) .. "\n")
+	write_file(fs.joinpath(dir, "README.txt"), bundle_readme:format(triple, now, rev, tostring(m.nvim)))
+
+	-- 5. Drop files from older manifests, then pack.
+	for name in fs.dir(dir) do
+		if not keep[name] then
+			rm_rf(fs.joinpath(dir, name))
+			log("drop   " .. name .. " (not part of this bundle)")
+		end
+	end
+	vim.fn.mkdir(fs.dirname(opts.out), "p")
+	pack(dir, opts.out)
+	return opts.out, failed
+end
+
+--- Unpack a bundle zip/tar.gz. Returns the dir to install from and its info.
+function M.unpack_bundle(path)
+	local dir = fs.joinpath(vim.fn.stdpath("cache"), "offline-unpacked")
+	rm_rf(dir)
+	vim.fn.mkdir(dir, "p")
+	if path:match("%.zip$") and bsdtar() then
+		sh({ bsdtar(), "-xf", path, "-C", dir })
+	else
+		extract(path, dir)
+	end
+	local info = read_file(fs.joinpath(dir, M.bundle_info))
+	if not info then error("not a bundle made by `offline.lua bundle` (no " .. M.bundle_info .. "): " .. path, 0) end
+	return dir, vim.json.decode(info)
+end
+
+--- Bundle's manifest vs. the config's: plugins whose pinned revision differs.
+function M.bundle_mismatches(m, dir)
+	local raw = read_file(fs.joinpath(dir, "pack-manifest.json"))
+	local ok, b = pcall(vim.json.decode, raw or "")
+	if not ok or type(b) ~= "table" then return {} end
+	local theirs = {}
+	for _, p in ipairs(b.plugins or {}) do
+		theirs[p.name] = p.rev
+	end
+	local out = {}
+	for _, p in ipairs(m.plugins) do
+		if theirs[p.name] ~= p.rev then out[#out + 1] = p.name end
+	end
+	return out
 end
 
 return M

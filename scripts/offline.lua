@@ -5,12 +5,21 @@
 --   nvim -l scripts/offline.lua fetch <dir> [--triple T]
 --                                                   download everything with curl (honours
 --                                                   https_proxy). Run online, or offline through a proxy.
---   nvim -l scripts/offline.lua install <dir>       install from a dir of downloaded archives
+--   nvim -l scripts/offline.lua install <dir|bundle.zip>
+--                                                   install from a dir of downloaded archives,
+--                                                   or from a bundle zip (below)
 --   nvim -l scripts/offline.lua status              compare installed versions with the manifest
 --   nvim -l scripts/offline.lua tools [dir]         download (unless [dir] has them) and install
 --                                                   only the standalone tools (lazygit, plantuml,
 --                                                   mermaid-ascii) into stdpath("data")/bin.
 --                                                   Works online too: no plugin changes.
+--   nvim -l scripts/offline.lua bundle [out] [--triple T[,T...]] [--no-codelldb] [--upload TAG]
+--                                                   (online) everything for an offline machine in
+--                                                   one zip: plugins, parser sources (grammar-only
+--                                                   ones pre-generated), blink library, tools,
+--                                                   codelldb. Default name nvim-offline-<triple>.zip.
+--                                                   --upload: attach to GitHub release TAG (gh CLI)
+--                                                   and print the wget line for the work machine.
 --
 -- --triple picks the blink.cmp native library to download, e.g.
 -- x86_64-unknown-linux-gnu. Default: this machine. "none" skips it.
@@ -35,7 +44,10 @@ do
 	local i = 1
 	while i <= #arg do
 		local a = arg[i]
-		if a:match("^%-%-") then
+		if a == "--no-codelldb" then
+			flags["no-codelldb"] = true
+			i = i + 1
+		elseif a:match("^%-%-") then
 			flags[a:sub(3)] = arg[i + 1]
 			i = i + 2
 		else
@@ -60,9 +72,33 @@ local ok, err = pcall(function()
 		if #failed > 0 then die(#failed .. " download(s) failed") end
 		log("done. Copy " .. dir .. " to the offline machine and run: nvim -l scripts/offline.lua install <dir>")
 	elseif cmd == "install" then
-		local dir = args[2] or die("usage: install <dir>")
+		local dir = args[2] or die("usage: install <dir|bundle.zip>")
 		dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p"))
-		local problems = offline.install(offline.read_manifest(), { dir = dir, pack_dir = machine.pack_dir, log = log })
+		local m = offline.read_manifest()
+		local st = vim.uv.fs_stat(dir) or die("no such file or dir: " .. dir)
+		local vsix
+		if st.type == "file" then
+			log("unpack " .. dir)
+			local info
+			dir, info = offline.unpack_bundle(dir)
+			log(("bundle %s, config %s, built %s"):format(info.triple, info.config, info.built))
+			if info.triple ~= triple then log(("WARNING: bundle is for %s, this machine is %s"):format(info.triple, triple)) end
+			local diff = offline.bundle_mismatches(m, dir)
+			if #diff > 0 then
+				log(("WARNING: %d plugin(s) differ between the bundle and this config (%s).\n"
+					.. "         Pull the config to the bundle's commit (%s), or rebuild the bundle."):format(#diff, table.concat(diff, ", "), info.config))
+			end
+			for name in vim.fs.dir(dir) do
+				if name:match("^codelldb%-.*%.vsix$") then vsix = vim.fs.joinpath(dir, name) end
+			end
+		end
+		local problems = offline.install(m, { dir = dir, pack_dir = machine.pack_dir, log = log })
+		if vsix then
+			log("\ncodelldb <- " .. vim.fs.basename(vsix))
+			local r = vim.system({ vim.v.progpath, "-l", vim.fs.joinpath(root, "scripts", "codelldb.lua"), "--from", vsix }, { text = true }):wait()
+			log(vim.trim((r.stdout or "") .. (r.stderr or "")))
+			if r.code ~= 0 then problems[#problems + 1] = "codelldb: install failed (see above)" end
+		end
 		if #problems > 0 then
 			log("\nproblems:")
 			for _, p in ipairs(problems) do
@@ -86,6 +122,52 @@ local ok, err = pcall(function()
 			log("  " .. p)
 		end
 		if #failed > 0 then die(#failed .. " download(s) failed") end
+	elseif cmd == "bundle" then
+		local m = offline.read_manifest()
+		local triples = vim.split(triple or die("could not detect this machine's triple: pass --triple"), ",", { trimempty = true })
+		if args[2] and #triples > 1 then die("give no output name with several --triple values") end
+		local outs = {}
+		for _, t in ipairs(triples) do
+			local out = args[2] or ("nvim-offline-" .. t .. ".zip")
+			out = vim.fs.normalize(vim.fn.fnamemodify(out, ":p"))
+			log(("\n== %s -> %s"):format(t, out))
+			local _, failed = offline.bundle(m, { triple = t, out = out, codelldb = not flags["no-codelldb"], log = log })
+			if #failed > 0 then die(#failed .. " download(s) failed for " .. t .. "; the zip is incomplete") end
+			local st = vim.uv.fs_stat(out)
+			log(("wrote %s (%.1f MB)"):format(out, st.size / 1048576))
+			outs[#outs + 1] = out
+		end
+
+		-- owner/repo of this config, for the download URL
+		local r = vim.system({ "git", "remote", "get-url", "origin" }, { cwd = root, text = true }):wait()
+		local slug = r.code == 0 and vim.trim(r.stdout):match("github%.com[:/](.-)%.git$")
+			or (r.code == 0 and vim.trim(r.stdout):match("github%.com[:/](.-)/?$"))
+		local tag = flags.upload
+		if tag then
+			if vim.fn.executable("gh") == 0 then die("--upload needs the GitHub CLI (gh); or upload the zip(s) by hand") end
+			local exists = vim.system({ "gh", "release", "view", tag }, { cwd = root }):wait().code == 0
+			if not exists then
+				local c = vim.system({ "gh", "release", "create", tag, "--title", "Neovim offline bundle " .. tag,
+					"--notes", "Plugins, parsers and tools for offline machines. Install: nvim -l scripts/offline.lua install <zip>" }, { cwd = root, text = true }):wait()
+				if c.code ~= 0 then die("gh release create: " .. (c.stderr or "")) end
+			end
+			local up = vim.system(vim.list_extend({ "gh", "release", "upload", tag, "--clobber" }, outs), { cwd = root, text = true }):wait()
+			if up.code ~= 0 then die("gh release upload: " .. (up.stderr or "")) end
+			log("\nuploaded to release " .. tag)
+		end
+		log("\nOn the work machine (after pulling the config):")
+		for _, out in ipairs(outs) do
+			local name = vim.fs.basename(out)
+			if slug then
+				local url = ("https://github.com/%s/releases/%s/%s"):format(slug, tag and ("download/" .. tag) or "download/<tag>", name)
+				log("  wget " .. url)
+			end
+			log("  nvim -l scripts/offline.lua install " .. name)
+		end
+		if not tag then
+			log("\nUpload: gh release create <tag> " .. table.concat(vim.tbl_map(vim.fs.basename, outs), " ")
+				.. "   (or add them to a release on github.com), or rerun with --upload <tag>")
+		end
 	elseif cmd == "status" then
 		log("pack dir: " .. machine.pack_dir)
 		for _, l in ipairs(offline.status(offline.read_manifest(), machine.pack_dir)) do
