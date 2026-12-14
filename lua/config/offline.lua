@@ -178,6 +178,46 @@ end
 ---------------------------------------------------------------------------
 local lib_ext = ({ OSX = ".dylib", Windows = ".dll" })[jit.os] or ".so"
 
+--- Platforms with prebuilt libraries/tools ("triples", as blink.cmp names them).
+M.triples = {
+	"x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+	"x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
+	"x86_64-apple-darwin", "aarch64-apple-darwin",
+	"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
+}
+--- Short names. "all" = every common desktop platform (no musl).
+M.triple_aliases = {
+	linux = { "x86_64-unknown-linux-gnu" },
+	["linux-arm"] = { "aarch64-unknown-linux-gnu" },
+	mac = { "aarch64-apple-darwin" }, -- Apple silicon
+	["mac-intel"] = { "x86_64-apple-darwin" },
+	windows = { "x86_64-pc-windows-msvc" },
+	["windows-arm"] = { "aarch64-pc-windows-msvc" },
+	all = { "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin",
+		"aarch64-apple-darwin", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc" },
+}
+
+--- "linux,windows" / "all" / full triples -> list of triples. Errors on unknown names.
+function M.parse_triples(s, allow_none)
+	local out, seen = {}, {}
+	for _, word in ipairs(vim.split(s, "[,%s]+", { trimempty = true })) do
+		local list = M.triple_aliases[word:lower()]
+			or (vim.tbl_contains(M.triples, word) and { word })
+			or (allow_none and word == "none" and { "none" })
+		if not list then
+			error(("unknown platform %q. Use one of:\n  %s\n  or a short name: %s"):format(
+				word, table.concat(M.triples, "\n  "), table.concat(vim.tbl_keys(M.triple_aliases), ", ")), 0)
+		end
+		for _, t in ipairs(list) do
+			if not seen[t] then
+				seen[t] = true
+				out[#out + 1] = t
+			end
+		end
+	end
+	return out
+end
+
 --- Best guess of the blink.cmp release triple for *this* machine.
 function M.detect_triple()
 	local os, arch = jit.os:lower(), jit.arch

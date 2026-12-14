@@ -2,3 +2,7 @@
 .nvimlog
 # per-machine settings (offline mode etc.)
 /local.lua
+
+# Offline bundles (scripts/offline.lua bundle): upload them to a release, never commit
+nvim-offline-*.zip
+nvim-offline-*.tar.gz

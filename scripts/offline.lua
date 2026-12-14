@@ -21,8 +21,12 @@
 --                                                   --upload: attach to GitHub release TAG (gh CLI)
 --                                                   and print the wget line for the work machine.
 --
--- --triple picks the blink.cmp native library to download, e.g.
--- x86_64-unknown-linux-gnu. Default: this machine. "none" skips it.
+-- --triple picks the platform for the native downloads (blink library, tools,
+-- codelldb). Default: this machine. Full names (x86_64-unknown-linux-gnu,
+-- aarch64-apple-darwin, x86_64-pc-windows-msvc, ...) or short ones: linux,
+-- linux-arm, mac (Apple silicon), mac-intel, windows, windows-arm, all.
+-- `bundle` takes several (comma-separated, or `all`): one zip per platform.
+-- "none" (urls/fetch) skips native downloads.
 -- Typical work flow: see README.md ("Offline machines").
 
 local script = debug.getinfo(1, "S").source:sub(2)
@@ -57,7 +61,14 @@ do
 	end
 end
 local cmd = args[1]
-local triple = flags.triple or offline.detect_triple()
+local triples = { offline.detect_triple() }
+if flags.triple then
+	local ok_t, res = pcall(offline.parse_triples, flags.triple, cmd ~= "bundle")
+	if not ok_t then die(res) end
+	triples = res
+end
+local triple = triples[1]
+if flags.triple and #triples > 1 and cmd ~= "bundle" then die("several platforms only work with `bundle`") end
 
 local ok, err = pcall(function()
 	if cmd == "manifest" then
@@ -124,7 +135,7 @@ local ok, err = pcall(function()
 		if #failed > 0 then die(#failed .. " download(s) failed") end
 	elseif cmd == "bundle" then
 		local m = offline.read_manifest()
-		local triples = vim.split(triple or die("could not detect this machine's triple: pass --triple"), ",", { trimempty = true })
+		if not triple then die("could not detect this machine's platform: pass --triple") end
 		if args[2] and #triples > 1 then die("give no output name with several --triple values") end
 		local outs = {}
 		for _, t in ipairs(triples) do
