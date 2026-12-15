@@ -70,7 +70,9 @@ end
 local triple = triples[1]
 if flags.triple and #triples > 1 and cmd ~= "bundle" then die("several platforms only work with `bundle`") end
 
-local ok, err = pcall(function()
+-- Unexpected errors (a failed system call, a bug) come with a stack trace, so a
+-- report says where they happened. Expected ones from die() exit before this.
+local ok, err = xpcall(function()
 	if cmd == "manifest" then
 		log("wrote " .. offline.write_manifest())
 	elseif cmd == "urls" then
@@ -204,5 +206,9 @@ local ok, err = pcall(function()
 		local head = io.open(script):read("*a"):match("^(.-)\n\n")
 		log((("\n" .. head):gsub("\n%-%- ?", "\n"):sub(2)))
 	end
+end, function(e)
+	local msg = tostring(e)
+	if msg:find("^command failed") or msg:find("^unknown platform") then return msg end -- already explains itself
+	return msg .. "\n\n" .. debug.traceback("", 2):gsub("^\n", "")
 end)
 if not ok then die(tostring(err)) end

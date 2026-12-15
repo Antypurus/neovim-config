@@ -15,6 +15,21 @@ local fs = vim.fs
 local uv = vim.uv
 
 local function config_root() return M.root or vim.fn.stdpath("config") end
+
+--- vim.fs.dir(), but every entry has a real type. On filesystems that don't
+--- report types in listings (NFS, some XFS/overlay setups), Neovim before 0.13
+--- returns nil, and a folder taken for a file fails later with EISDIR.
+local function ls(root, opts)
+	local it = fs.dir(root, opts)
+	return function()
+		local name, kind = it()
+		if name and kind ~= "file" and kind ~= "directory" and kind ~= "link" then
+			local st = uv.fs_lstat(fs.joinpath(root, name))
+			kind = st and (st.type == "symlink" and "link" or st.type) or kind
+		end
+		return name, kind
+	end
+end
 local function data_site() return fs.joinpath(vim.fn.stdpath("data"), "site") end
 
 local function read_file(path)
@@ -327,15 +342,8 @@ end
 
 local function copy_tree(from, to)
 	vim.fn.mkdir(to, "p")
-	for name, kind in fs.dir(from) do
+	for name, kind in ls(from) do
 		local s, d = fs.joinpath(from, name), fs.joinpath(to, name)
-		-- Some filesystems (NFS, some XFS/overlay setups) and older Neovims report
-		-- no or an unhelpful entry type: ask the filesystem, or a directory gets
-		-- copied as a file (EISDIR).
-		if kind ~= "file" and kind ~= "directory" and kind ~= "link" then
-			local st = uv.fs_lstat(s)
-			kind = st and (st.type == "symlink" and "link" or st.type) or kind
-		end
 		if kind == "link" then
 			local real = uv.fs_realpath(s)
 			local st = real and uv.fs_stat(real)
@@ -393,7 +401,7 @@ end
 --- Plain directories in `dir` (already extracted, or git clones) are used as-is.
 local function index_sources(dir, stage, log)
 	local found = {}
-	for name, kind in fs.dir(dir) do
+	for name, kind in ls(dir) do
 		local path = fs.joinpath(dir, name)
 		if kind == "directory" then
 			found[name] = path
@@ -402,7 +410,7 @@ local function index_sources(dir, stage, log)
 			vim.fn.mkdir(out, "p")
 			local ok, err = pcall(extract, path, out)
 			if ok then
-				for top, k in fs.dir(out) do
+				for top, k in ls(out) do
 					if k == "directory" then found[top] = fs.joinpath(out, top) end
 				end
 			else
@@ -511,6 +519,7 @@ function M.install_tools(m, dir, stage, log)
 	local problems = {}
 	local bin_dir = fs.joinpath(vim.fn.stdpath("data"), "bin")
 	for _, tool in ipairs(m.tools or {}) do
+		local tok, terr = pcall(function()
 		local exe = tool.name .. (is_win and ".exe" or "")
 		local archive
 		for name in fs.dir(dir) do
@@ -522,7 +531,7 @@ function M.install_tools(m, dir, stage, log)
 			local ok, err = pcall(extract, archive, out)
 			local found
 			if ok then
-				for name, kind in fs.dir(out, { depth = 3 }) do
+				for name, kind in ls(out, { depth = 3 }) do
 					if kind == "file" and vim.fs.basename(name) == exe then found = fs.joinpath(out, name) end
 				end
 			end
@@ -547,6 +556,8 @@ function M.install_tools(m, dir, stage, log)
 		elseif read_file(fs.joinpath(bin_dir, "." .. tool.name .. ".version")) ~= tool.version then
 			problems[#problems + 1] = ("tool %s: no %s_%s_* archive in %s (optional)"):format(tool.name, tool.name, tool.version, dir)
 		end
+		end) -- one broken tool is reported, the rest still install
+		if not tok then problems[#problems + 1] = ("tool %s: %s"):format(tool.name, terr) end
 	end
 
 	return problems
@@ -590,7 +601,7 @@ function M.install(m, opts)
 		end
 	end
 	-- Remove plugins that are no longer in the spec (this dir is fully managed).
-	for name, kind in fs.dir(pack_dir) do
+	for name, kind in ls(pack_dir) do
 		if kind == "directory" and not wanted[name] then
 			rm_rf(fs.joinpath(pack_dir, name))
 			log("remove " .. name)
@@ -624,7 +635,8 @@ function M.install(m, opts)
 				local up_to_date = read_file(revfile) == p.rev and uv.fs_stat(fs.joinpath(site, "parser", p.lang .. ".so"))
 				local root = sources[p.dir]
 				if root and not up_to_date then
-					local ok, err = compile_parser(p, root, site, stage, fs.joinpath(opts.dir, "generated"))
+					local pok, ok, err = pcall(compile_parser, p, root, site, stage, fs.joinpath(opts.dir, "generated"))
+					if not pok then ok, err = false, ok end
 					if ok then
 						write_file(revfile, p.rev)
 						log(("parser %-20s %s"):format(p.lang, p.rev:sub(1, 12)))
