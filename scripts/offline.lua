@@ -87,11 +87,27 @@ local ok, err = pcall(function()
 		dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p"))
 		local m = offline.read_manifest()
 		local st = vim.uv.fs_stat(dir) or die("no such file or dir: " .. dir)
+		-- The source must not live where install writes (it would delete its own input).
+		local norm = function(p) return (vim.fs.normalize(p):gsub("/+$", "")) .. "/" end
+		for _, target in ipairs({ machine.pack_dir, vim.fs.joinpath(vim.fn.stdpath("data"), "site") }) do
+			if norm(dir):sub(1, #norm(target)) == norm(target) then
+				die(("%s is inside %s, where install puts things. Pass the zip itself, or unzip it somewhere else (e.g. ~/nvim-offline)."):format(dir, target))
+			end
+		end
 		local vsix
+		local info
 		if st.type == "file" then
 			log("unpack " .. dir)
-			local info
 			dir, info = offline.unpack_bundle(dir)
+		else
+			-- An unzipped bundle works too.
+			local f = io.open(vim.fs.joinpath(dir, offline.bundle_info))
+			if f then
+				info = vim.json.decode(f:read("*a"))
+				f:close()
+			end
+		end
+		if info then
 			log(("bundle %s, config %s, built %s"):format(info.triple, info.config, info.built))
 			if info.triple ~= triple then log(("WARNING: bundle is for %s, this machine is %s"):format(info.triple, triple)) end
 			local diff = offline.bundle_mismatches(m, dir)

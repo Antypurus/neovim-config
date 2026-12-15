@@ -320,10 +320,22 @@ end
 
 --- Recursive copy in pure Lua (no `cp`/`robocopy`, so it works on every OS).
 --- Symlinks are resolved and their targets copied.
+local function copy_file(s, d)
+	local ok, err = uv.fs_copyfile(s, d)
+	if not ok then error(("copy %s -> %s: %s"):format(s, d, tostring(err)), 0) end
+end
+
 local function copy_tree(from, to)
 	vim.fn.mkdir(to, "p")
 	for name, kind in fs.dir(from) do
 		local s, d = fs.joinpath(from, name), fs.joinpath(to, name)
+		-- Some filesystems (NFS, some XFS/overlay setups) and older Neovims report
+		-- no or an unhelpful entry type: ask the filesystem, or a directory gets
+		-- copied as a file (EISDIR).
+		if kind ~= "file" and kind ~= "directory" and kind ~= "link" then
+			local st = uv.fs_lstat(s)
+			kind = st and (st.type == "symlink" and "link" or st.type) or kind
+		end
 		if kind == "link" then
 			local real = uv.fs_realpath(s)
 			local st = real and uv.fs_stat(real)
@@ -331,14 +343,14 @@ local function copy_tree(from, to)
 				if st.type == "directory" then
 					copy_tree(real, d)
 				else
-					assert(uv.fs_copyfile(real, d))
+					copy_file(real, d)
 				end
 			end
 		elseif kind == "directory" then
 			copy_tree(s, d)
-		else
-			assert(uv.fs_copyfile(s, d))
-		end
+		elseif kind == "file" then
+			copy_file(s, d)
+		end -- sockets/fifos/devices: nothing to copy
 	end
 end
 
@@ -351,10 +363,12 @@ end
 --- Move a file into place atomically when possible (same volume), else copy.
 local function move_file(from, to)
 	vim.fn.mkdir(fs.dirname(to), "p")
+	if uv.fs_stat(to) and uv.fs_stat(to).type == "directory" then rm_rf(to) end
 	if not uv.fs_rename(from, to) then
-		assert(uv.fs_copyfile(from, to .. ".tmp"))
+		copy_file(from, to .. ".tmp")
 		os.remove(to)
-		assert(uv.fs_rename(to .. ".tmp", to))
+		local ok, err = uv.fs_rename(to .. ".tmp", to)
+		if not ok then error(("move %s -> %s: %s"):format(from, to, tostring(err)), 0) end
 	end
 end
 
@@ -560,12 +574,19 @@ function M.install(m, opts)
 			-- Keep a previously placed native library (blink) across reinstalls.
 			local keep_lib = fs.joinpath(dest, "target", "release")
 			local saved = uv.fs_stat(keep_lib) and fs.joinpath(stage, "keep-" .. p.name) or nil
-			if saved then copy_dir(keep_lib, saved) end
-			copy_dir(from, dest)
-			rm_rf(fs.joinpath(dest, ".git"))
-			if saved then copy_dir(saved, keep_lib) end
-			write_file(fs.joinpath(dest, ".offline-rev"), p.rev)
-			log(("plugin %-20s %s"):format(p.name, p.rev:sub(1, 12)))
+			-- One bad plugin is reported and skipped, not the end of the install.
+			local ok, err = pcall(function()
+				if saved then copy_dir(keep_lib, saved) end
+				copy_dir(from, dest)
+				rm_rf(fs.joinpath(dest, ".git"))
+				if saved then copy_dir(saved, keep_lib) end
+				write_file(fs.joinpath(dest, ".offline-rev"), p.rev)
+			end)
+			if ok then
+				log(("plugin %-20s %s"):format(p.name, p.rev:sub(1, 12)))
+			else
+				problems[#problems + 1] = ("plugin %s: %s"):format(p.name, err)
+			end
 		end
 	end
 	-- Remove plugins that are no longer in the spec (this dir is fully managed).
@@ -585,7 +606,7 @@ function M.install(m, opts)
 				if ext == lib_ext then
 					local out = fs.joinpath(blink, "target", "release", "libblink_cmp_fuzzy" .. ext)
 					vim.fn.mkdir(fs.dirname(out), "p")
-					assert(uv.fs_copyfile(fs.joinpath(opts.dir, name), out))
+					copy_file(fs.joinpath(opts.dir, name), out)
 					log("blink  fuzzy library <- " .. name)
 				end
 			end
