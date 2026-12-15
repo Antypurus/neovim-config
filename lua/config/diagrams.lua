@@ -324,7 +324,17 @@ function M.open_external(d)
 	d = d or M.at(0, vim.api.nvim_win_get_cursor(0)[1] - 1)
 	if not d then return vim.notify("No diagram under the cursor.", vim.log.levels.WARN) end
 	local out = out_path(d, "svg")
-	local function open() vim.ui.open(out) end
+	local function open()
+		if not M.remote_headless() then return vim.ui.open(out) end
+		-- Over SSH the viewer would start on this machine, which has no display.
+		-- Hand over a command to fetch the file instead (the clipboard reaches
+		-- the local terminal through OSC 52: Windows Terminal, Ghostty, ...).
+		local host = (vim.env.SSH_CONNECTION or ""):match("^%S+%s+%S+%s+(%S+)") or vim.uv.os_gethostname()
+		local cmd = ("scp %s@%s:%s ."):format(vim.env.USER or vim.uv.os_get_passwd().username, host, out)
+		pcall(vim.fn.setreg, "+", cmd)
+		vim.notify(("Rendered to %s\nThis is an SSH session without a display, so no viewer can open here.\n"
+			.. "Copied to the clipboard, to run on your own machine:\n  %s"):format(out, cmd))
+	end
 	if vim.uv.fs_stat(out) then return open() end
 	R.render({ kind = d.kind, fmt = "svg", text = d.text, out = out, dark = vim.o.background == "dark" }, function(ok, res)
 		if not ok then return vim.notify("Diagram: " .. res, vim.log.levels.ERROR) end
@@ -332,11 +342,20 @@ function M.open_external(d)
 	end)
 end
 
+--- Logged in over SSH with no display to open windows on.
+function M.remote_headless()
+	if not (vim.env.SSH_CONNECTION or vim.env.SSH_TTY) then return false end
+	if vim.fn.has("win32") == 1 or vim.fn.has("mac") == 1 then return false end -- viewers open on the remote's own desktop
+	return not (vim.env.DISPLAY or vim.env.WAYLAND_DISPLAY)
+end
+
 local function render_into_preview(d, force_mode)
 	local mode, missing = force_mode or mode_for(d)
 	if not mode then return vim.notify("Can't show this " .. d.kind .. " diagram: needs " .. missing, vim.log.levels.WARN) end
 	if mode == "external" then
-		vim.notify("This terminal can't show images, and " .. d.kind .. " has no text renderer here: opening the system viewer.")
+		if not M.remote_headless() then
+			vim.notify("This terminal can't show images, and " .. d.kind .. " has no text renderer here: opening the system viewer.")
+		end
 		return M.open_external(d)
 	end
 	if mode == "text" then
@@ -345,7 +364,7 @@ local function render_into_preview(d, force_mode)
 			if ok and vim.trim(res) ~= "" then return show_text(d, res) end
 			-- PlantUML only draws some diagram types as text.
 			if R.command(d.kind, "png") then
-				vim.notify("No text version of this diagram: opening the system viewer.")
+				if not M.remote_headless() then vim.notify("No text version of this diagram: opening the system viewer.") end
 				return M.open_external(d)
 			end
 			show_text(d, "Diagram error:\n\n" .. res)

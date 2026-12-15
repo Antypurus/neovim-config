@@ -94,9 +94,11 @@ Each of these regenerates `pack-manifest.json`. Commit it with the lockfile.
 
 ## Work (offline)
 
-One-time setup: `cp local.lua.example local.lua` (it sets `offline = true`). You
-can also set `NVIM_OFFLINE=1`. In offline mode nvim never runs git and never
-touches the network.
+Offline mode switches on by itself once `scripts/offline.lua install` has run on
+the machine: it leaves `stdpath("data")/offline-install.json`. (Also possible:
+`offline = true` in `local.lua`, or `NVIM_OFFLINE=1`. `offline = false` or
+`NVIM_OFFLINE=0` overrides the marker.) In offline mode nvim never runs git and
+never touches the network.
 
 ### Easiest: one zip through a GitHub release
 

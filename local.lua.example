@@ -1,7 +1,8 @@
 -- Copy to `local.lua` (gitignored) and adjust for this machine.
 return {
 	-- Work dev boxes (no network): load plugins from the vendor dir that
-	-- `nvim -l scripts/offline.lua install <dir>` fills.
+	-- `nvim -l scripts/offline.lua install <dir|zip>` fills. Not needed after
+	-- an install (it marks the machine offline); false forces online mode.
 	offline = true,
 
 	-- Optional overrides:

@@ -151,12 +151,34 @@ function M.build_manifest()
 end
 
 --- Encode with stable key order and one entry per line so git diffs stay readable.
+--- JSON with object keys sorted: the same data always gives the same text, so
+--- the committed manifest only changes when its content does.
+local function stable_json(v)
+	if type(v) ~= "table" or vim.islist(v) and (#v > 0 or next(v) == nil) then
+		if type(v) == "table" then
+			local items = {}
+			for i, x in ipairs(v) do
+				items[i] = stable_json(x)
+			end
+			return "[" .. table.concat(items, ",") .. "]"
+		end
+		return vim.json.encode(v)
+	end
+	local keys = vim.tbl_keys(v)
+	table.sort(keys)
+	local parts = {}
+	for _, k in ipairs(keys) do
+		parts[#parts + 1] = vim.json.encode(k) .. ":" .. stable_json(v[k])
+	end
+	return "{" .. table.concat(parts, ",") .. "}"
+end
+
 local function encode(m)
 	local lines = { "{" }
 	local function obj(t, keys)
 		local parts = {}
 		for _, k in ipairs(keys) do
-			if t[k] ~= nil then parts[#parts + 1] = ("%s: %s"):format(vim.json.encode(k), vim.json.encode(t[k])) end
+			if t[k] ~= nil then parts[#parts + 1] = ("%s: %s"):format(vim.json.encode(k), stable_json(t[k])) end
 		end
 		return "{ " .. table.concat(parts, ", ") .. " }"
 	end

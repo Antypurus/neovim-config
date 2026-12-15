@@ -128,6 +128,16 @@ local ok, err = xpcall(function()
 			log(vim.trim((r.stdout or "") .. (r.stderr or "")))
 			if r.code ~= 0 then problems[#problems + 1] = "codelldb: install failed (see above)" end
 		end
+		-- Mark this machine as offline (config/machine.lua): no local.lua needed.
+		vim.fn.mkdir(vim.fs.dirname(machine.offline_marker), "p")
+		local mf = io.open(machine.offline_marker, "w")
+		if mf then
+			mf:write(vim.json.encode({ installed = os.date("!%Y-%m-%d %H:%M UTC"), bundle = info }), "\n")
+			mf:close()
+		end
+		package.loaded["config.machine"] = nil -- re-read: the marker exists now
+		log(require("config.machine").offline and ("\noffline mode: on for this machine (marker: " .. machine.offline_marker .. ")")
+			or "\nNOTE: NVIM_OFFLINE=0 or `offline = false` in local.lua keeps this machine in online mode.")
 		if #problems > 0 then
 			log("\nproblems:")
 			for _, p in ipairs(problems) do
