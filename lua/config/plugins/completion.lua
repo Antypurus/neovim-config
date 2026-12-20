@@ -26,6 +26,9 @@ local opts = {
 	},
 	appearance = { nerd_font_variant = "mono" },
 	completion = {
+		-- Accepting in the middle of a word replaces the whole word, not just
+		-- the part before the cursor (default "prefix" leaves the tail behind).
+		keyword = { range = "full" },
 		documentation = { auto_show = true, auto_show_delay_ms = 300 },
 		-- Plain list without ghost text: less redraw while typing.
 		ghost_text = { enabled = false },
@@ -36,6 +39,11 @@ local opts = {
 	fuzzy = {
 		implementation = "prefer_rust",
 		prebuilt_binaries = { download = not machine.offline },
+		-- The frecency DB is a file that blink re-reads and fsyncs from every
+		-- nvim process. On the work boxes stdpath("state") is on NFS and is shared
+		-- by many VMs, so it is slow and the VMs can't see each other's writes
+		-- reliably. /tmp there is small and unreliable, so turn it off instead.
+		frecency = machine.offline and { enabled = false } or nil,
 	},
 	cmdline = { enabled = true },
 }
