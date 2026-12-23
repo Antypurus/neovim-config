@@ -91,11 +91,27 @@ map("n", "<leader>n", function() Snacks.notifier.show_history() end, "Notificati
 --   <C-n>      toggle the tree
 --   <F1>       focus the tree and reveal the current file (opens it if closed)
 --   <leader>e  same as <C-n>
+--   <C-S-f>    (in the tree) search only inside the hovered folder, or the
+--              hovered file's folder. Same search as the repo-wide <C-S-f>.
 local tree_opts = {
 	hidden = true,
 	ignored = true,
 	exclude = { ".git" },
 	layout = { preset = "sidebar", layout = { position = "right" } },
+	actions = {
+		grep_in_dir = function(picker)
+			local dir = picker:dir()
+			require("config.search").grep(vim.tbl_extend("force", grep, {
+				cwd = dir,
+				title = "Search in " .. vim.fn.fnamemodify(dir, ":~:."),
+			}))
+		end,
+	},
+	-- <C-n> closes the tree from inside it too (the picker's default <C-n> is "move down").
+	win = {
+		list = { keys = { ["<C-S-f>"] = "grep_in_dir", ["<C-n>"] = "close" } },
+		input = { keys = { ["<C-n>"] = { "close", mode = { "n", "i" } } } },
+	},
 }
 local function tree() return Snacks.picker.get({ source = "explorer" })[1] end
 
