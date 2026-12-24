@@ -33,7 +33,4 @@ au("FileType", {
 	end,
 })
 
-au("VimResized", {
-	desc = "Equalize splits on terminal resize",
-	command = "wincmd =",
-})
+-- Terminal resize: splits are scaled proportionally in config/resize.lua.

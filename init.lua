@@ -27,6 +27,7 @@ require("config.pack").setup() -- online: vim.pack / offline: vendored packadd
 require("config.ui")
 require("config.keymaps")
 require("config.autocmds")
+require("config.resize")
 require("config.reload").setup()
 require("config.marks")
 require("config.fold")

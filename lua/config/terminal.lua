@@ -15,6 +15,8 @@ local bottom = { win = { position = "bottom", height = 0.3 } }
 
 local function toggle(id, opts)
 	return function()
+		-- New bottom terminals open at the height you last dragged one to (config/resize.lua).
+		if opts == bottom then bottom.win.height = require("config.resize").term_height end
 		-- `count` gives each id its own terminal. Same id = same terminal.
 		Snacks.terminal.toggle(nil, vim.tbl_deep_extend("force", { count = id, cwd = vim.fn.getcwd() }, opts))
 	end

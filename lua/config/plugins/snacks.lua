@@ -86,18 +86,40 @@ map("n", "<leader>gS", P("git_status"), "Git status")
 map("n", "<leader>gl", P("git_log_file"), "Git log (file)")
 map("n", "<leader>n", function() Snacks.notifier.show_history() end, "Notification history")
 
--- File tree (sidebar on the right, like the old neo-tree setup). Shows dotfiles
+-- File tree (floating panel on the right, over the splits). Shows dotfiles
 -- and gitignored files.
 --   <C-n>      toggle the tree
 --   <F1>       focus the tree and reveal the current file (opens it if closed)
 --   <leader>e  same as <C-n>
 --   <C-S-f>    (in the tree) search only inside the hovered folder, or the
 --              hovered file's folder. Same search as the repo-wide <C-S-f>.
+local tree_w = 40
 local tree_opts = {
 	hidden = true,
 	ignored = true,
 	exclude = { ".git" },
-	layout = { preset = "sidebar", layout = { position = "right" } },
+	-- A floating panel docked to the right edge, on a layer above the splits:
+	-- opening/closing it never resizes them (snacks' "sidebar" preset is a
+	-- real split and takes width from your windows). Not reachable with
+	-- <C-w>h/l (floats aren't): use <F1>, or click it.
+	layout = {
+		preview = false,
+		layout = {
+			position = "float",
+			relative = "editor",
+			backdrop = false,
+			width = tree_w,
+			min_width = tree_w,
+			-- Full height, except the command line.
+			height = function() return vim.o.lines - vim.o.cmdheight end,
+			row = 0,
+			col = function() return vim.o.columns - tree_w end,
+			border = "left", -- a │ separating it from the code underneath
+			box = "vertical",
+			{ win = "input", height = 1, border = true, title = "{title} {live} {flags}", title_pos = "center" },
+			{ win = "list", border = "none" },
+		},
+	},
 	actions = {
 		grep_in_dir = function(picker)
 			local dir = picker:dir()

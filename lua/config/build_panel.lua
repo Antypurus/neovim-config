@@ -27,6 +27,20 @@ local function output_win()
 	end
 end
 
+-- Share of the panel width the errors pane takes. Updated when you drag the
+-- separator between the output and the errors (config/resize.lua).
+M.qf_share = M.qf_share or 0.5
+
+--- After a mouse drag: remember how wide the errors pane is next to the output.
+function M.remember_qf_share()
+	local qf, out = qf_win(), output_win()
+	if not (qf and out and vim.w[qf].cfg_build_qf) then return end
+	local qw, ow = vim.api.nvim_win_get_width(qf), vim.api.nvim_win_get_width(out)
+	-- Only when they sit side by side (same top row).
+	if vim.api.nvim_win_get_position(qf)[1] ~= vim.api.nvim_win_get_position(out)[1] then return end
+	M.qf_share = math.min(0.9, math.max(0.1, qw / (qw + ow + 1)))
+end
+
 function M.open_qf_beside()
 	if qf_win() then vim.cmd("cclose") end
 	local out = output_win()
@@ -36,7 +50,7 @@ function M.open_qf_beside()
 		vim.api.nvim_win_call(out, function() vim.cmd("vertical rightbelow copen") end)
 		local qf = qf_win()
 		if qf then
-			vim.api.nvim_win_set_width(qf, math.max(40, math.floor(total * 0.5)))
+			vim.api.nvim_win_set_width(qf, math.max(20, math.floor(total * M.qf_share)))
 			vim.w[qf].cfg_build_qf = true
 		end
 	else
