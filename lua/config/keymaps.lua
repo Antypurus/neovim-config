@@ -52,6 +52,17 @@ map("n", "<A-Down>", "<cmd>move .+1<CR>==", "Move line down")
 map("v", "<A-Up>", ":move '<-2<CR>gv=gv", "Move block up")
 map("v", "<A-Down>", ":move '>+1<CR>gv=gv", "Move block down")
 
+-- Tab / Shift-Tab indent and unindent the line or the selection (which stays
+-- selected, so it can be repeated). Counts work: 3<Tab> indents 3 lines.
+-- "x", not "v": in select mode Tab jumps between snippet placeholders.
+map("n", "<Tab>", ">>", "Indent line")
+map("n", "<S-Tab>", "<<", "Unindent line")
+map("x", "<Tab>", ">gv", "Indent selection")
+map("x", "<S-Tab>", "<gv", "Unindent selection")
+-- Keep <C-i> (jumplist forward) separate, for terminals that can tell it from
+-- <Tab> (Ghostty, kitty, WezTerm...). In others the two are the same key: Tab wins.
+map("n", "<C-i>", "<C-i>", "Jump forward")
+
 -- Smart home
 map("n", "<Home>", "^")
 map("i", "<Home>", "<C-o>^")

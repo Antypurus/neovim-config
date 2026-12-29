@@ -9,6 +9,11 @@ local machine = require("config.machine")
 local opts = {
 	keymap = {
 		preset = "default", -- <C-y> accept, <C-space> menu/docs, <C-n>/<C-p>, <C-e> hide, <C-k> signature
+		-- The arrows always move the cursor (which closes the menu), even while the
+		-- menu is open: it pops up unasked, so it shouldn't take over keys used for
+		-- plain typing. Choose with <C-n>/<C-p>, accept with <Tab>.
+		["<Up>"] = false,
+		["<Down>"] = false,
 		["<Tab>"] = {
 			function(cmp)
 				if cmp.is_visible() then return cmp.accept() end

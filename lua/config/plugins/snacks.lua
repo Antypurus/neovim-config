@@ -54,7 +54,8 @@ local grep = { hidden = true, exclude = exclude }
 map("n", "<leader><leader>", P("smart", { multi = { "buffers", "recent", { source = "files", hidden = true, exclude = exclude } } }), "Smart find (buffers/recent/files)")
 map("n", "<leader>sf", P("files", files), "Files")
 -- Centered modal file picker. Preview hidden, <A-p> toggles it.
--- NOTE: replaces <C-o> (jumplist back). <C-i>/<Tab> still jumps forward.
+-- NOTE: replaces <C-o> (jumplist back). <C-i> still jumps forward, in
+-- terminals that can tell it from <Tab> (config/keymaps.lua).
 map("n", "<C-o>", P("files", vim.tbl_extend("force", files, { layout = { preset = "select" } })), "Find files (modal)")
 map("n", "<leader>sg", P("grep", grep), "Live grep")
 
