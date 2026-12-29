@@ -19,7 +19,12 @@ vim.g.loaded_2html_plugin = 1
 o.number = true
 o.mouse = "a"
 o.showmode = false -- statusline shows it
+-- Gutter: number first, then signs (git, diagnostics, breakpoints). The sign
+-- cells double as the gap before the code, instead of sitting empty at the left
+-- edge, and the number column is only as wide as the file needs.
 o.signcolumn = "yes"
+o.numberwidth = 1
+o.statuscolumn = "%l%s"
 o.cursorline = true
 o.scrolloff = 10
 o.splitright = true
@@ -117,13 +122,9 @@ vim.diagnostic.config({
 	severity_sort = true,
 	float = { border = "rounded", source = "if_many" },
 	underline = { severity = { min = vim.diagnostic.severity.WARN } },
-	virtual_text = true,
+	-- Short version at the end of each line. The cursor line shows the full,
+	-- wrapped messages below it instead (config/diagnostic_lines.lua), also
+	-- after ]d / [d.
+	virtual_text = { current_line = false },
 	virtual_lines = false,
-	-- Show the diagnostic in a float after ]d / [d. 0.13 replaced `float = true`
-	-- with an on_jump callback (the old key still works there, with a warning).
-	jump = vim.fn.has("nvim-0.13") == 1 and {
-		on_jump = function(diagnostic, bufnr)
-			if diagnostic then vim.diagnostic.open_float({ bufnr = bufnr, scope = "cursor", focus = false }) end
-		end,
-	} or { float = true },
 })
