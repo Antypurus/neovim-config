@@ -112,6 +112,18 @@ local function patch_snacks()
 	local Convert = upvalue(convert.convert, "Convert")
 	local commands = Convert and Convert._resolve and upvalue(Convert._resolve, "commands")
 	if type(commands) ~= "table" then return end
+	-- Windows: snacks spawns converters by bare name (uv.spawn), and libuv only
+	-- finds .exe that way, so npm's .cmd shims (mmdc) fail with ENOENT. Their
+	-- full path works. Once per session, before any conversion runs.
+	if vim.fn.has("win32") == 1 then
+		for _, c in pairs(commands) do
+			local list = type(c) == "table" and c.cmd
+			for _, cmd in ipairs(type(list) == "table" and (list.cmd and { list } or list) or {}) do
+				local path = type(cmd.cmd) == "string" and vim.fn.exepath(cmd.cmd) or ""
+				if path:lower():match("%.cmd$") or path:lower():match("%.bat$") then cmd.cmd = path end
+			end
+		end
+	end
 	-- svg: snacks would use ImageMagick's own SVG reader, which gets text,
 	-- gradients and CSS wrong. rsvg-convert (via the script) when available.
 	for ext, kind in pairs({ puml = "plantuml", dot = "dot", svg = "svg" }) do
@@ -124,7 +136,18 @@ end
 
 vim.api.nvim_create_autocmd("FileType", {
 	group = vim.api.nvim_create_augroup("config.diagrams.snacks", { clear = true }),
-	callback = patch_snacks, -- runs before snacks' own (scheduled) attach
+	callback = function(ev)
+		patch_snacks() -- runs before snacks' own (scheduled) attach
+		-- snacks attaches only to languages from Snacks.image.langs(), which
+		-- matches runtime paths against "queries/(.-)/images.scm": on Windows
+		-- they use backslashes, the list comes back empty and no buffer ever
+		-- gets inline images. Attach the allowed filetypes here too (snacks
+		-- skips a buffer it has already attached, so elsewhere this is a no-op).
+		if not (package.loaded["snacks.image"] and _G.__cfg_image_doc_fts[vim.bo[ev.buf].filetype]) then return end
+		vim.schedule(function()
+			if vim.api.nvim_buf_is_valid(ev.buf) then require("snacks.image.doc").attach(ev.buf) end
+		end)
+	end,
 })
 
 --- <leader>ti: inline images off/on for this buffer.
